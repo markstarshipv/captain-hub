@@ -159,6 +159,15 @@ $('addPersonBtn').addEventListener('click', async () => {
   } catch (e) { if (!guard(e)) showMsg($('peopleMsg'), e.message, false); }
 });
 
+function locHtml(label, loc) {
+  if (!loc || !loc.shared) return '<div class="loc">' + label + ': location not shared</div>';
+  const where = loc.inside === false
+    ? ' &middot; <span class="locout">outside the marina area</span>'
+    : (loc.inside === true ? ' &middot; <span class="locin">inside the marina area</span>' : '');
+  const acc = loc.acc !== null && loc.acc !== undefined ? ' &middot; within about ' + Math.round(loc.acc) + ' m' : '';
+  return '<div class="loc">' + label + ': <a href="' + esc(loc.mapsUrl) + '" target="_blank" rel="noopener">View on map</a>' + where + acc + '</div>';
+}
+
 $('manAddBtn').addEventListener('click', async () => {
   try {
     await call('/timeclock/api/manager/entries', 'POST', {
@@ -184,6 +193,9 @@ async function loadEntries() {
       (e.stillClockedIn
         ? 'Out: <span class="open">Still clocked in</span>'
         : 'Out: ' + fmtDayTime(e.clockOut) + ' &middot; ' + e.hours.toFixed(2) + ' hrs') +
+      (e.outsideFence ? '<div class="locflag">Flag: a clock in or clock out location was outside the marina area.</div>' : '') +
+      locHtml('Clock in location', e.inLoc) +
+      locHtml('Clock out location', e.outLoc) +
       '<div class="btnrow">' +
       '<button class="btn small editBtn" type="button">Edit</button>' +
       '<button class="btn small red delBtn" type="button">Delete</button>' +

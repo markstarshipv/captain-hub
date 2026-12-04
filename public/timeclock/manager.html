@@ -33,6 +33,11 @@
   .entry:first-of-type{border-top:0}
   .entry .who{font-weight:700}
   .entry .open{color:#a16207;font-weight:700;font-size:12.5px}
+  .entry .loc{font-size:13px;color:var(--mut);margin-top:2px}
+  .entry .loc a{color:var(--navy2);font-weight:600}
+  .entry .locin{color:#1d6b41;font-weight:700}
+  .entry .locout{color:#a12b2b;font-weight:700}
+  .entry .locflag{margin-top:6px;background:#fdecec;border:1px solid #f0b9b9;color:#a12b2b;border-radius:8px;padding:6px 8px;font-size:13px;font-weight:700}
   .editbox{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px}
   .grid2{display:flex;gap:8px;flex-wrap:wrap}
   .grid2 .fld{flex:1;min-width:150px}
@@ -94,7 +99,7 @@
     </section>
     <section class="panel">
       <h3>Recent entries</h3>
-      <div class="note">Tap Edit to fix the times on an entry. To close a forgotten entry, tap Edit, set the clock out time, and save. Clearing the clock out time on a closed entry opens it again.</div>
+      <div class="note">Tap Edit to fix the times on an entry. To close a forgotten entry, tap Edit, set the clock out time, and save. Clearing the clock out time on a closed entry opens it again. Clock in and out locations appear under each entry when the phone shared them, with a flag when one was outside the marina area.</div>
       <div id="entriesList" style="margin-top:8px"></div>
       <div class="msg" id="entriesMsg"></div>
     </section>

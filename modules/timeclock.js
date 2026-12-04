@@ -16,6 +16,12 @@
 // Crew can also complete a Form W-9 on the /timeclock/w9 page: the
 // values are filled into the official IRS PDF in memory and emailed
 // to Mark, and are never stored or logged anywhere in the hub.
+// Clock in and out also capture the phone's location when the crew
+// member allows it; a clock action never waits on or fails over
+// location. Captured points are checked against a geofence around
+// Venetian Marina (center and radius live in tc_meta / settings) and
+// are shown only in the manager entries list, with map links and an
+// outside the fence flag.
 'use strict';
 const express = require('express');
 const crypto = require('crypto');
@@ -33,6 +39,32 @@ function todayET() { return etDateStr(new Date().toISOString()); }
 function validDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')); }
 function hoursBetween(a, b) { return (new Date(b) - new Date(a)) / 3600000; }
 function round2(n) { return Math.round(n * 100) / 100; }
+
+// ---- geofence ----
+// The fence center and radius live in the settings store so they can
+// be changed without a code change; these are only the seed defaults
+// (Venetian Marina, 1635 N Bayshore Dr, Miami).
+const GEOFENCE_DEFAULTS = { lat: 25.7919, lng: -80.1847, radiusM: 500 };
+function haversineM(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const rad = d => (d * Math.PI) / 180;
+  const dLat = rad(lat2 - lat1);
+  const dLng = rad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+// A location sent with a clock action, cleaned up. Anything missing
+// or out of range means the location was not shared, and the entry
+// just records that; location never blocks a clock action.
+function cleanLocation(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const lat = Number(raw.lat);
+  const lng = Number(raw.lng);
+  if (!isFinite(lat) || !isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  const accRaw = Number(raw.acc);
+  const acc = isFinite(accRaw) && accRaw >= 0 ? round2(accRaw) : null;
+  return { lat, lng, acc };
+}
 
 // ---- PIN hashing: salted scrypt, never stored or logged in plain text ----
 function hashSecret(value) {
@@ -204,6 +236,14 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       // was received). The form itself and any tax ID numbers are never
       // stored in the hub.
       await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS w9_year INTEGER');
+      // Location captured at clock in and out, when the crew member's
+      // phone shares it. Null columns mean the location was not shared.
+      await pool.query('ALTER TABLE tc_entries ADD COLUMN IF NOT EXISTS in_lat DOUBLE PRECISION');
+      await pool.query('ALTER TABLE tc_entries ADD COLUMN IF NOT EXISTS in_lng DOUBLE PRECISION');
+      await pool.query('ALTER TABLE tc_entries ADD COLUMN IF NOT EXISTS in_acc DOUBLE PRECISION');
+      await pool.query('ALTER TABLE tc_entries ADD COLUMN IF NOT EXISTS out_lat DOUBLE PRECISION');
+      await pool.query('ALTER TABLE tc_entries ADD COLUMN IF NOT EXISTS out_lng DOUBLE PRECISION');
+      await pool.query('ALTER TABLE tc_entries ADD COLUMN IF NOT EXISTS out_acc DOUBLE PRECISION');
       await pool.query(`CREATE TABLE IF NOT EXISTS tc_meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -238,11 +278,16 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         payRate: p.payRate === undefined || p.payRate === null || p.payRate === '' ? null : Number(p.payRate),
         w9Year: p.w9Year === undefined || p.w9Year === null || p.w9Year === '' ? null : Number(p.w9Year),
       }));
-      data.entries = data.entries || [];
+      data.entries = (data.entries || []).map(e => ({ ...e, inLoc: e.inLoc || null, outLoc: e.outLoc || null }));
       data.nextPersonId = data.nextPersonId || (data.people.reduce((m, p) => Math.max(m, p.id), 0) + 1);
       data.nextEntryId = data.nextEntryId || (data.entries.reduce((m, e) => Math.max(m, e.id), 0) + 1);
       store = { mode: 'file', file: dataFile, data };
       saveFile();
+    }
+    // Seed the geofence (center and radius) into settings when absent,
+    // so it can be adjusted later without a code change.
+    if (!(await getSetting('geofence'))) {
+      await setSetting('geofence', JSON.stringify(GEOFENCE_DEFAULTS));
     }
   }
 
@@ -263,6 +308,22 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   }
   function publicPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash }; }
   function managerPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash, payRate: p.payRate, w9Year: p.w9Year }; }
+  // One captured location off a stored row, from either the Postgres
+  // columns (in_lat / in_lng / in_acc) or the JSON field (inLoc).
+  function entryLoc(r, pgPrefix, jsKey) {
+    if (r[pgPrefix + '_lat'] !== undefined && r[pgPrefix + '_lat'] !== null) {
+      return {
+        lat: Number(r[pgPrefix + '_lat']),
+        lng: Number(r[pgPrefix + '_lng']),
+        acc: r[pgPrefix + '_acc'] === null || r[pgPrefix + '_acc'] === undefined ? null : Number(r[pgPrefix + '_acc']),
+      };
+    }
+    const loc = r[jsKey];
+    if (loc && isFinite(Number(loc.lat)) && isFinite(Number(loc.lng))) {
+      return { lat: Number(loc.lat), lng: Number(loc.lng), acc: loc.acc === null || loc.acc === undefined ? null : Number(loc.acc) };
+    }
+    return null;
+  }
   function rowToEntry(r) {
     const ci = r.clock_in !== undefined ? r.clock_in : r.clockIn;
     const co = r.clock_out !== undefined ? r.clock_out : r.clockOut;
@@ -272,9 +333,29 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       name: r.person_name !== undefined ? r.person_name : r.name,
       clockIn: ci instanceof Date ? ci.toISOString() : ci,
       clockOut: co ? (co instanceof Date ? co.toISOString() : co) : null,
+      inLoc: entryLoc(r, 'in', 'inLoc'),
+      outLoc: entryLoc(r, 'out', 'outLoc'),
     };
   }
-  function managerEntry(e) {
+  // Manager-facing view of one captured location: whether it was
+  // shared, how far it sits from the geofence center, whether it is
+  // inside the fence, and a Google Maps link for the point.
+  function locView(loc, fence) {
+    if (!loc) return { shared: false };
+    const distanceM = fence ? Math.round(haversineM(loc.lat, loc.lng, fence.lat, fence.lng)) : null;
+    return {
+      shared: true,
+      lat: loc.lat,
+      lng: loc.lng,
+      acc: loc.acc,
+      distanceM,
+      inside: distanceM === null ? null : distanceM <= fence.radiusM,
+      mapsUrl: 'https://www.google.com/maps?q=' + loc.lat + ',' + loc.lng,
+    };
+  }
+  function managerEntry(e, fence) {
+    const inLoc = locView(e.inLoc, fence);
+    const outLoc = locView(e.outLoc, fence);
     return {
       id: e.id,
       personId: e.personId,
@@ -285,6 +366,9 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       clockOutEt: etWallInput(e.clockOut),
       hours: e.clockOut ? round2(hoursBetween(e.clockIn, e.clockOut)) : null,
       stillClockedIn: !e.clockOut,
+      inLoc,
+      outLoc,
+      outsideFence: inLoc.inside === false || outLoc.inside === false,
     };
   }
 
@@ -333,6 +417,22 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     }
   }
 
+  // The geofence from settings, falling back to the seed defaults if
+  // the stored value is missing or unusable.
+  async function getGeofence() {
+    try {
+      const raw = await getSetting('geofence');
+      if (raw) {
+        const g = JSON.parse(raw);
+        const lat = Number(g.lat);
+        const lng = Number(g.lng);
+        const radiusM = Number(g.radiusM);
+        if (isFinite(lat) && isFinite(lng) && isFinite(radiusM) && radiusM > 0) return { lat, lng, radiusM };
+      }
+    } catch (e) { /* fall through to the defaults */ }
+    return { ...GEOFENCE_DEFAULTS };
+  }
+
   async function getState() {
     const people = await listPeople();
     const entries = await listEntries();
@@ -352,7 +452,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     }
   }
 
-  async function clockIn(name, pin) {
+  async function clockIn(name, pin, rawLocation) {
     const person = await findPerson(name);
     if (!person) throw new Error('Pick a name from the list first.');
     checkPersonPin(person, pin);
@@ -360,35 +460,38 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     if (entries.some(e => e.personId === person.id && !e.clockOut)) {
       throw new Error(person.name + ' is already clocked in.');
     }
+    const loc = cleanLocation(rawLocation);
     const now = new Date().toISOString();
     if (store.mode === 'pg') {
       const { rows } = await store.pool.query(
-        'INSERT INTO tc_entries (person_id, person_name, clock_in) VALUES ($1,$2,$3) RETURNING id',
-        [person.id, person.name, now]);
-      return { id: rows[0].id, name: person.name, clockIn: now };
+        'INSERT INTO tc_entries (person_id, person_name, clock_in, in_lat, in_lng, in_acc) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+        [person.id, person.name, now, loc ? loc.lat : null, loc ? loc.lng : null, loc ? loc.acc : null]);
+      return { id: rows[0].id, name: person.name, clockIn: now, locationShared: !!loc };
     }
-    const entry = { id: store.data.nextEntryId++, personId: person.id, name: person.name, clockIn: now, clockOut: null };
+    const entry = { id: store.data.nextEntryId++, personId: person.id, name: person.name, clockIn: now, clockOut: null, inLoc: loc, outLoc: null };
     store.data.entries.push(entry);
     saveFile();
-    return { id: entry.id, name: entry.name, clockIn: entry.clockIn };
+    return { id: entry.id, name: entry.name, clockIn: entry.clockIn, locationShared: !!loc };
   }
 
-  async function clockOut(name, pin) {
+  async function clockOut(name, pin, rawLocation) {
     const person = await findPerson(name);
     if (!person) throw new Error('Pick a name from the list first.');
     checkPersonPin(person, pin);
     const entries = await listEntries();
     const open = entries.find(e => e.personId === person.id && !e.clockOut);
     if (!open) throw new Error(person.name + ' is not clocked in right now.');
+    const loc = cleanLocation(rawLocation);
     const now = new Date().toISOString();
     if (store.mode === 'pg') {
-      await store.pool.query('UPDATE tc_entries SET clock_out=$1 WHERE id=$2', [now, open.id]);
+      await store.pool.query('UPDATE tc_entries SET clock_out=$1, out_lat=$2, out_lng=$3, out_acc=$4 WHERE id=$5',
+        [now, loc ? loc.lat : null, loc ? loc.lng : null, loc ? loc.acc : null, open.id]);
     } else {
       const e = store.data.entries.find(x => x.id === open.id);
-      if (e) e.clockOut = now;
+      if (e) { e.clockOut = now; e.outLoc = loc; }
       saveFile();
     }
-    return { id: open.id, name: person.name, clockIn: open.clockIn, clockOut: now, hours: round2(hoursBetween(open.clockIn, now)) };
+    return { id: open.id, name: person.name, clockIn: open.clockIn, clockOut: now, hours: round2(hoursBetween(open.clockIn, now)), locationShared: !!loc };
   }
 
   async function addPerson(name) {
@@ -463,7 +566,8 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
 
   async function listEntriesRecent(limit) {
     const entries = await listEntries();
-    return entries.slice(-limit).reverse().map(managerEntry);
+    const fence = await getGeofence();
+    return entries.slice(-limit).reverse().map(e => managerEntry(e, fence));
   }
 
   function checkedTimes(clockInWall, clockOutWall, clockOutRequired) {
@@ -492,23 +596,24 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       if (e) { e.clockIn = ci; e.clockOut = co; }
       saveFile();
     }
-    return managerEntry({ ...entry, clockIn: ci, clockOut: co });
+    return managerEntry({ ...entry, clockIn: ci, clockOut: co }, await getGeofence());
   }
 
   async function addManualEntry(personId, clockInWall, clockOutWall) {
     const person = await findPersonById(personId);
     if (!person) throw new Error('Pick a name from the list first.');
     const { ci, co } = checkedTimes(clockInWall, clockOutWall, true);
+    const fence = await getGeofence();
     if (store.mode === 'pg') {
       const { rows } = await store.pool.query(
         'INSERT INTO tc_entries (person_id, person_name, clock_in, clock_out) VALUES ($1,$2,$3,$4) RETURNING id',
         [person.id, person.name, ci, co]);
-      return managerEntry({ id: rows[0].id, personId: person.id, name: person.name, clockIn: ci, clockOut: co });
+      return managerEntry({ id: rows[0].id, personId: person.id, name: person.name, clockIn: ci, clockOut: co, inLoc: null, outLoc: null }, fence);
     }
-    const entry = { id: store.data.nextEntryId++, personId: person.id, name: person.name, clockIn: ci, clockOut: co };
+    const entry = { id: store.data.nextEntryId++, personId: person.id, name: person.name, clockIn: ci, clockOut: co, inLoc: null, outLoc: null };
     store.data.entries.push(entry);
     saveFile();
-    return managerEntry(entry);
+    return managerEntry(entry, fence);
   }
 
   async function deleteEntry(id) {
@@ -573,11 +678,11 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   // ---------------- api: clock ----------------
   router.get('/api/state', async (req, res) => res.json(await getState()));
   router.post('/api/clock-in', async (req, res) => {
-    try { res.json({ ok: true, entry: await clockIn(req.body.name, req.body.pin) }); }
+    try { res.json({ ok: true, entry: await clockIn(req.body.name, req.body.pin, req.body.location) }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
   router.post('/api/clock-out', async (req, res) => {
-    try { res.json({ ok: true, entry: await clockOut(req.body.name, req.body.pin) }); }
+    try { res.json({ ok: true, entry: await clockOut(req.body.name, req.body.pin, req.body.location) }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
   router.post('/api/people', async (req, res) => {

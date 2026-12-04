@@ -49,6 +49,26 @@ async function post(url, body) {
   return data;
 }
 
+// Ask the phone for its location once, with a short timeout so the
+// button never hangs. Resolves to { lat, lng, acc } or to null when
+// location is unavailable or not shared; clocking in or out never
+// depends on it.
+function getLocation() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) { resolve(null); return; }
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); } };
+    try {
+      navigator.geolocation.getCurrentPosition(
+        pos => finish({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy }),
+        () => finish(null),
+        { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 }
+      );
+    } catch (e) { finish(null); }
+    setTimeout(() => finish(null), 6000);
+  });
+}
+
 function updatePinHint() {
   if (!state) return;
   const p = state.people.find(x => x.name === $('personSel').value);
@@ -62,8 +82,10 @@ $('clockInBtn').addEventListener('click', async () => {
   const name = $('personSel').value;
   const pin = $('pinInput').value;
   try {
-    const d = await post('/timeclock/api/clock-in', { name, pin });
-    showMsg($('msg'), name + ' clocked in at ' + fmtTime(d.entry.clockIn) + '.', true);
+    const location = await getLocation();
+    const d = await post('/timeclock/api/clock-in', { name, pin, location });
+    showMsg($('msg'), name + ' clocked in at ' + fmtTime(d.entry.clockIn) + '. ' + (d.entry.locationShared ? 'Location recorded.' : 'Location not shared.'), true);
+    $('locPop').hidden = false;
   } catch (e) { showMsg($('msg'), e.message, false); }
   $('pinInput').value = '';
   load();
@@ -72,12 +94,15 @@ $('clockOutBtn').addEventListener('click', async () => {
   const name = $('personSel').value;
   const pin = $('pinInput').value;
   try {
-    const d = await post('/timeclock/api/clock-out', { name, pin });
-    showMsg($('msg'), name + ' clocked out at ' + fmtTime(d.entry.clockOut) + '. Hours this shift: ' + d.entry.hours.toFixed(2) + '.', true);
+    const location = await getLocation();
+    const d = await post('/timeclock/api/clock-out', { name, pin, location });
+    showMsg($('msg'), name + ' clocked out at ' + fmtTime(d.entry.clockOut) + '. Hours this shift: ' + d.entry.hours.toFixed(2) + '. ' + (d.entry.locationShared ? 'Location recorded.' : 'Location not shared.'), true);
   } catch (e) { showMsg($('msg'), e.message, false); }
   $('pinInput').value = '';
   load();
 });
+$('locPopBtn').addEventListener('click', () => { $('locPop').hidden = true; });
+$('locPop').addEventListener('click', ev => { if (ev.target === $('locPop')) $('locPop').hidden = true; });
 $('addNameBtn').addEventListener('click', async () => {
   const name = $('newName').value.trim();
   try {
