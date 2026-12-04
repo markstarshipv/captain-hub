@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Starship V Time Clock Report</title>
+<style>
+  :root{--navy:#0d2137;--navy2:#12314f;--gold:#f5b301;--red:#d64545;--green:#2e9e62;--ink:#14232f;--mut:#5c6b78;--line:#dde4ea;--bg:#f4f6f8}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--navy);color:#fff;padding:14px 16px 14px;position:sticky;top:0;z-index:30}
+  header h1{font-size:19px;margin:0 0 2px} header .sub{font-size:12px;color:#b9cbdd}
+  .logout{float:right;color:#b9cbdd;font-size:12px}
+  main{padding:14px 16px 90px;max-width:640px;margin:0 auto}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+  .btn{display:inline-block;border:0;border-radius:8px;padding:10px 14px;font-weight:700;font-size:14px;cursor:pointer;background:var(--navy);color:#fff;text-decoration:none}
+  .btn.alt{background:#e8edf1;color:var(--ink)} .btn.gold{background:var(--gold);color:var(--ink)}
+  .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:end}
+  .datebar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:6px}
+  .datebar label{font-size:12px;color:var(--mut);display:block;margin-bottom:4px}
+  .datebar input{padding:9px;border:1px solid var(--line);border-radius:8px;font-size:15px}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+  th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  td.hrs,th.hrs{text-align:right;white-space:nowrap;font-weight:700}
+  .person{margin-top:16px}
+  .person h3{color:var(--navy);margin:0;font-size:17px;display:flex;justify-content:space-between;align-items:baseline}
+  .person h3 .tot{font-size:15px;color:var(--ink)}
+  .open{color:#a16207;font-weight:700;font-size:12.5px}
+  .grand{margin-top:18px;padding-top:12px;border-top:2px solid var(--navy);font-size:17px;font-weight:800;display:flex;justify-content:space-between}
+  .empty{color:var(--mut);padding:10px 0;font-size:15px}
+  .dayname{color:var(--mut);font-size:12.5px}
+</style>
+</head>
+<body>
+<header>
+  <a class="logout" href="/logout">Sign out</a> <a class="logout" href="/" style="margin-right:12px;background:linear-gradient(160deg,#0b2239,#12365a);color:#fff;padding:8px 16px;border:1px solid #c9a227;border-radius:999px;text-decoration:none;font-weight:600;letter-spacing:1.5px;font-size:13px"><span style="color:#c9a227;font-size:14px">&#9875;</span> HOME</a>
+  <h1>Time Clock Report</h1>
+  <div class="sub">Hours by person and day. Times are Eastern.</div>
+</header>
+<main>
+  <section class="panel">
+    <div class="btnrow">
+      <button class="btn" id="presetToday" type="button">Today</button>
+      <button class="btn alt" id="presetWeek" type="button">This week</button>
+    </div>
+    <div class="datebar">
+      <div><label>From</label><input type="date" id="fromDate"></div>
+      <div><label>To</label><input type="date" id="toDate"></div>
+      <button class="btn gold" id="runBtn" type="button">Run report</button>
+    </div>
+    <div class="btnrow">
+      <a class="btn alt" href="/timeclock">Back to the clock</a>
+    </div>
+    <div id="reportBody"></div>
+  </section>
+</main>
+<script src="/timeclock/report.js"></script>
+</body>
+</html>

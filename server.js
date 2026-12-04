@@ -4,6 +4,7 @@
 //   /inventory    Par Inventory
 //   /cash         Petty Cash
 //   /maintenance  Maintenance Tracker
+//   /timeclock    Time Clock
 //   /tides        Tide Chart
 // Storage: ONE DATABASE_URL pointing at the existing shared Postgres
 // (starship-v-par-db). The inventory module uses the exact table name and
@@ -25,6 +26,7 @@ const { createChecklist } = require('./modules/checklist');
 const { createAttention } = require('./modules/attention');
 const { createTides } = require('./modules/tides');
 const { createInquiries } = require('./modules/inquiries');
+const { createTimeClock } = require('./modules/timeclock');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -155,6 +157,7 @@ const fuelling = createChecklist(deps('checklist-fuelling'), {
 // in bw_items (or data/attention.json); it also reads the maintenance and
 // departure stores read-only for its auto-pulled sections.
 const attention = createAttention(deps('attention'));
+const timeclock = createTimeClock(deps('timeclock'));
 // Tides is PUBLIC by Mark's decision (2026-11-09): it serves published NOAA
 // predictions and stores nothing, so it gets a pass-through instead of the
 // hub sign-in. Every other program stays behind the password.
@@ -175,6 +178,7 @@ app.use('/posttrip', checklist.router);
 app.use('/departure', departure.router);
 app.use('/fuelling', fuelling.router);
 app.use('/before-we-leave', attention.router);
+app.use('/timeclock', timeclock.router);
 app.use('/tides', tides.router);
 app.use('/', inquiries.router);
 
@@ -183,6 +187,6 @@ app.use('/', inquiries.router);
 // pages; the password is asked only when a visitor clicks into a program.
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
-Promise.all([inventory.ready, cash.ready, maintenance.ready, checklist.ready, departure.ready, fuelling.ready, attention.ready, tides.ready, inquiries.ready])
+Promise.all([inventory.ready, cash.ready, maintenance.ready, checklist.ready, departure.ready, fuelling.ready, attention.ready, timeclock.ready, tides.ready, inquiries.ready])
   .then(() => app.listen(PORT, () => console.log(`Captain Hub listening on ${PORT} (store: ${pool ? 'pg' : 'file'})`)))
   .catch(e => { console.error('Store init failed', e); process.exit(1); });
