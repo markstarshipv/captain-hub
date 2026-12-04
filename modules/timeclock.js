@@ -6,10 +6,22 @@
 // pool (tables prefixed tc_), and with no pool it falls back to its own
 // JSON file under data/. Times are stored as ISO timestamps and shown
 // in America/New_York.
+// Extended 2026-12-04: each crew member clocks in and out with their
+// own 4 digit PIN (stored only as a salted scrypt hash), and a manager
+// mode behind its own PIN (also hashed, kept in tc_meta or the JSON
+// settings record) can set PINs and pay rates, fix entries, close
+// forgotten entries, add manual entries, and see pay in the report.
+// The manager also marks the year a signed Form W-9 was received for
+// each person; only that year is stored, never the form or a tax ID.
+// Crew can also complete a Form W-9 on the /timeclock/w9 page: the
+// values are filled into the official IRS PDF in memory and emailed
+// to Mark, and are never stored or logged anywhere in the hub.
 'use strict';
 const express = require('express');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { PDFDocument, StandardFonts } = require('pdf-lib');
 
 const seed = require('../seeds/timeclock.json');
 const TZ = 'America/New_York';
@@ -21,6 +33,150 @@ function todayET() { return etDateStr(new Date().toISOString()); }
 function validDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')); }
 function hoursBetween(a, b) { return (new Date(b) - new Date(a)) / 3600000; }
 function round2(n) { return Math.round(n * 100) / 100; }
+
+// ---- PIN hashing: salted scrypt, never stored or logged in plain text ----
+function hashSecret(value) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(value), salt, 32).toString('hex');
+  return salt + ':' + hash;
+}
+function verifySecret(value, stored) {
+  if (!stored || typeof stored !== 'string') return false;
+  const parts = stored.split(':');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  const calc = crypto.scryptSync(String(value), parts[0], 32);
+  const orig = Buffer.from(parts[1], 'hex');
+  return calc.length === orig.length && crypto.timingSafeEqual(calc, orig);
+}
+
+// ---- Eastern wall clock helpers ----
+// Manager entry forms use datetime-local inputs whose values are Eastern
+// wall times (the app displays everything in Eastern), so convert both
+// ways explicitly instead of trusting the device timezone.
+function etWallInput(iso) {
+  if (!iso) return '';
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const p = {};
+  for (const part of f.formatToParts(new Date(iso))) p[part.type] = part.value;
+  return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
+}
+function etWallToUtcIso(wall) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(wall || '').trim());
+  if (!m) return null;
+  const wallMs = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  let utc = wallMs;
+  for (let i = 0; i < 3; i++) {
+    const p = {};
+    for (const part of f.formatToParts(new Date(utc))) p[part.type] = part.value;
+    const etAsUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+    utc = wallMs - (etAsUtc - utc);
+  }
+  return new Date(utc).toISOString();
+}
+
+// ---- manager session cookie ----
+// Same shape as the hub sign-in cookie: an expiry plus an HMAC of it,
+// signed with a key derived from the app password, scoped to /timeclock.
+const MGR_COOKIE = 'tcmgr';
+const MGR_SECRET = crypto.createHash('sha256').update(String(process.env.APP_PASSWORD || '') + ':tc-manager').digest('hex');
+const MGR_TTL_MS = 30 * 60 * 1000;
+function mgrSign(v) { return crypto.createHmac('sha256', MGR_SECRET).update(v).digest('hex'); }
+function managerUnlocked(req) {
+  const c = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(MGR_COOKIE + '='));
+  if (!c) return false;
+  const val = c.slice(MGR_COOKIE.length + 1);
+  const dot = val.lastIndexOf('.');
+  if (dot < 1) return false;
+  const exp = val.slice(0, dot);
+  const mac = val.slice(dot + 1);
+  if (!exp || !mac || Number(exp) < Date.now()) return false;
+  return mgrSign(exp) === mac;
+}
+function setManagerCookie(res) {
+  const exp = String(Date.now() + MGR_TTL_MS);
+  res.setHeader('Set-Cookie', MGR_COOKIE + '=' + exp + '.' + mgrSign(exp) + '; Path=/timeclock; HttpOnly; SameSite=Lax; Max-Age=' + Math.floor(MGR_TTL_MS / 1000));
+}
+function clearManagerCookie(res) {
+  res.setHeader('Set-Cookie', MGR_COOKIE + '=; Path=/timeclock; HttpOnly; SameSite=Lax; Max-Age=0');
+}
+function requireManager(req, res, next) {
+  if (managerUnlocked(req)) return next();
+  return res.status(401).json({ error: 'Manager mode is locked. Enter the manager PIN to continue.' });
+}
+
+// ---- Form W-9 filling ----
+// The blank official template (Rev. March 2024, from irs.gov) is kept
+// in the repo at templates/fw9.pdf and loaded once, then reused for
+// every submission. Submitted values exist only in the request and in
+// the in-memory PDF that is emailed to Mark; they are never written
+// to the database, to disk, or to any log.
+const W9_TEMPLATE = path.join(__dirname, '..', 'templates', 'fw9.pdf');
+let w9TemplateBytes = null;
+function loadW9Template() {
+  if (!w9TemplateBytes) w9TemplateBytes = fs.readFileSync(W9_TEMPLATE);
+  return w9TemplateBytes;
+}
+const W9_FIELDS = {
+  name: 'topmostSubform[0].Page1[0].f1_01[0]',
+  businessName: 'topmostSubform[0].Page1[0].f1_02[0]',
+  llcLetter: 'topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].f1_03[0]',
+  otherText: 'topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].f1_04[0]',
+  address: 'topmostSubform[0].Page1[0].Address_ReadOrder[0].f1_07[0]',
+  cityStateZip: 'topmostSubform[0].Page1[0].Address_ReadOrder[0].f1_08[0]',
+  ssn: [
+    'topmostSubform[0].Page1[0].f1_11[0]',
+    'topmostSubform[0].Page1[0].f1_12[0]',
+    'topmostSubform[0].Page1[0].f1_13[0]',
+  ],
+  ein: [
+    'topmostSubform[0].Page1[0].f1_14[0]',
+    'topmostSubform[0].Page1[0].f1_15[0]',
+  ],
+};
+const W9_CLASS_BOXES = {
+  individual: 'topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[0]',
+  'c-corp': 'topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[1]',
+  's-corp': 'topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[2]',
+  partnership: 'topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[3]',
+  trust: 'topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[4]',
+  llc: 'topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[5]',
+  other: 'topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[6]',
+};
+
+async function fillW9Pdf(v) {
+  const doc = await PDFDocument.load(loadW9Template());
+  const form = doc.getForm();
+  const setText = (fieldName, value) => {
+    if (value) form.getTextField(fieldName).setText(String(value));
+  };
+  setText(W9_FIELDS.name, v.name);
+  setText(W9_FIELDS.businessName, v.businessName);
+  const box = W9_CLASS_BOXES[v.classification];
+  if (box) form.getCheckBox(box).check();
+  if (v.classification === 'llc') setText(W9_FIELDS.llcLetter, v.llcLetter);
+  if (v.classification === 'other') setText(W9_FIELDS.otherText, v.otherText);
+  setText(W9_FIELDS.address, v.address);
+  setText(W9_FIELDS.cityStateZip, v.city + ', ' + v.state + ' ' + v.zip);
+  if (v.tinType === 'ssn') {
+    setText(W9_FIELDS.ssn[0], v.tin.slice(0, 3));
+    setText(W9_FIELDS.ssn[1], v.tin.slice(3, 5));
+    setText(W9_FIELDS.ssn[2], v.tin.slice(5, 9));
+  } else {
+    setText(W9_FIELDS.ein[0], v.tin.slice(0, 2));
+    setText(W9_FIELDS.ein[1], v.tin.slice(2, 9));
+  }
+  const helvetica = await doc.embedFont(StandardFonts.Helvetica);
+  form.updateFieldAppearances(helvetica);
+  // The official PDF has no fillable signature field, so the typed
+  // signature and the date are drawn on the signature line instead.
+  const page = doc.getPage(0);
+  const sigFont = await doc.embedFont(StandardFonts.TimesRomanItalic);
+  page.drawText(v.signatureName, { x: 150, y: 192, size: 14, font: sigFont });
+  const [yy, mm, dd] = v.date.split('-');
+  page.drawText(mm + '/' + dd + '/' + yy, { x: 435, y: 192, size: 11, font: helvetica });
+  return doc.save();
+}
 
 function createTimeClock({ pool, dataFile, requireAuth }) {
   const router = express.Router();
@@ -40,6 +196,18 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         clock_in TIMESTAMPTZ NOT NULL DEFAULT now(),
         clock_out TIMESTAMPTZ
       )`);
+      // Graceful additions for PINs, pay rates and module settings: safe
+      // to run against the already-live tables.
+      await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS pin_hash TEXT');
+      await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS pay_rate NUMERIC(10,2)');
+      // W-9 tracking is only a year marker (the year a signed Form W-9
+      // was received). The form itself and any tax ID numbers are never
+      // stored in the hub.
+      await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS w9_year INTEGER');
+      await pool.query(`CREATE TABLE IF NOT EXISTS tc_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )`);
       const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM tc_people');
       if (!rows[0].n) {
         for (const name of seed.people) {
@@ -58,9 +226,23 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
           people: seed.people.map((name, i) => ({ id: i + 1, name })),
           entries: [],
         };
-        fs.writeFileSync(dataFile, JSON.stringify(data, null, 1));
       }
+      // Normalize older files: every person gains pinHash, payRate and
+      // w9Year slots and the data gains a settings record, without
+      // losing data.
+      data.settings = data.settings || {};
+      data.people = (data.people || []).map(p => ({
+        id: p.id,
+        name: p.name,
+        pinHash: p.pinHash || null,
+        payRate: p.payRate === undefined || p.payRate === null || p.payRate === '' ? null : Number(p.payRate),
+        w9Year: p.w9Year === undefined || p.w9Year === null || p.w9Year === '' ? null : Number(p.w9Year),
+      }));
+      data.entries = data.entries || [];
+      data.nextPersonId = data.nextPersonId || (data.people.reduce((m, p) => Math.max(m, p.id), 0) + 1);
+      data.nextEntryId = data.nextEntryId || (data.entries.reduce((m, e) => Math.max(m, e.id), 0) + 1);
       store = { mode: 'file', file: dataFile, data };
+      saveFile();
     }
   }
 
@@ -68,7 +250,19 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     if (store.mode === 'file') fs.writeFileSync(store.file, JSON.stringify(store.data, null, 1));
   }
 
-  function rowToPerson(r) { return { id: r.id, name: r.name }; }
+  function rowToPerson(r) {
+    const rate = r.pay_rate !== undefined ? r.pay_rate : r.payRate;
+    const w9 = r.w9_year !== undefined ? r.w9_year : r.w9Year;
+    return {
+      id: r.id,
+      name: r.name,
+      pinHash: (r.pin_hash !== undefined ? r.pin_hash : r.pinHash) || null,
+      payRate: rate === null || rate === undefined || rate === '' ? null : Number(rate),
+      w9Year: w9 === null || w9 === undefined || w9 === '' ? null : Number(w9),
+    };
+  }
+  function publicPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash }; }
+  function managerPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash, payRate: p.payRate, w9Year: p.w9Year }; }
   function rowToEntry(r) {
     const ci = r.clock_in !== undefined ? r.clock_in : r.clockIn;
     const co = r.clock_out !== undefined ? r.clock_out : r.clockOut;
@@ -78,6 +272,19 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       name: r.person_name !== undefined ? r.person_name : r.name,
       clockIn: ci instanceof Date ? ci.toISOString() : ci,
       clockOut: co ? (co instanceof Date ? co.toISOString() : co) : null,
+    };
+  }
+  function managerEntry(e) {
+    return {
+      id: e.id,
+      personId: e.personId,
+      name: e.name,
+      clockIn: e.clockIn,
+      clockOut: e.clockOut,
+      clockInEt: etWallInput(e.clockIn),
+      clockOutEt: etWallInput(e.clockOut),
+      hours: e.clockOut ? round2(hoursBetween(e.clockIn, e.clockOut)) : null,
+      stillClockedIn: !e.clockOut,
     };
   }
 
@@ -103,18 +310,52 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     const people = await listPeople();
     return people.find(p => p.name.toLowerCase() === String(name || '').trim().toLowerCase()) || null;
   }
+  async function findPersonById(id) {
+    const people = await listPeople();
+    return people.find(p => p.id === Number(id)) || null;
+  }
+
+  async function getSetting(key) {
+    if (store.mode === 'pg') {
+      const { rows } = await store.pool.query('SELECT value FROM tc_meta WHERE key=$1', [key]);
+      return rows.length ? rows[0].value : null;
+    }
+    return store.data.settings[key] || null;
+  }
+  async function setSetting(key, value) {
+    if (store.mode === 'pg') {
+      await store.pool.query(
+        'INSERT INTO tc_meta (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value',
+        [key, value]);
+    } else {
+      store.data.settings[key] = value;
+      saveFile();
+    }
+  }
 
   async function getState() {
     const people = await listPeople();
     const entries = await listEntries();
     const open = entries.filter(e => !e.clockOut)
       .map(e => ({ id: e.id, name: e.name, clockIn: e.clockIn }));
-    return { people, open, today: todayET() };
+    return { people: people.map(publicPerson), open, today: todayET() };
   }
 
-  async function clockIn(name) {
+  // A person's own PIN gates both clock actions. No PIN set yet means
+  // the manager has to set one up first; a wrong PIN changes nothing.
+  function checkPersonPin(person, pin) {
+    if (!person.pinHash) {
+      throw new Error(person.name + ' does not have a PIN yet. Please see the manager to get one set up.');
+    }
+    if (!/^\d{4}$/.test(String(pin || '')) || !verifySecret(String(pin), person.pinHash)) {
+      throw new Error('That PIN does not match. Please try again.');
+    }
+  }
+
+  async function clockIn(name, pin) {
     const person = await findPerson(name);
     if (!person) throw new Error('Pick a name from the list first.');
+    checkPersonPin(person, pin);
     const entries = await listEntries();
     if (entries.some(e => e.personId === person.id && !e.clockOut)) {
       throw new Error(person.name + ' is already clocked in.');
@@ -132,9 +373,10 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     return { id: entry.id, name: entry.name, clockIn: entry.clockIn };
   }
 
-  async function clockOut(name) {
+  async function clockOut(name, pin) {
     const person = await findPerson(name);
     if (!person) throw new Error('Pick a name from the list first.');
+    checkPersonPin(person, pin);
     const entries = await listEntries();
     const open = entries.find(e => e.personId === person.id && !e.clockOut);
     if (!open) throw new Error(person.name + ' is not clocked in right now.');
@@ -158,20 +400,144 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       const { rows } = await store.pool.query('INSERT INTO tc_people (name) VALUES ($1) RETURNING id', [clean]);
       return { id: rows[0].id, name: clean };
     }
-    const person = { id: store.data.nextPersonId++, name: clean };
+    const person = { id: store.data.nextPersonId++, name: clean, pinHash: null, payRate: null, w9Year: null };
     store.data.people.push(person);
     saveFile();
-    return person;
+    return { id: person.id, name: person.name };
+  }
+
+  async function setPersonPin(id, pin) {
+    const person = await findPersonById(id);
+    if (!person) throw new Error('That person is not on the list.');
+    if (!/^\d{4}$/.test(String(pin || ''))) throw new Error('A PIN is exactly 4 digits.');
+    const hash = hashSecret(String(pin));
+    if (store.mode === 'pg') {
+      await store.pool.query('UPDATE tc_people SET pin_hash=$1 WHERE id=$2', [hash, person.id]);
+    } else {
+      const p = store.data.people.find(x => x.id === person.id);
+      if (p) p.pinHash = hash;
+      saveFile();
+    }
+    return managerPerson({ ...person, pinHash: hash });
+  }
+
+  async function setPersonRate(id, rateRaw) {
+    const person = await findPersonById(id);
+    if (!person) throw new Error('That person is not on the list.');
+    let rate = null;
+    if (rateRaw !== null && rateRaw !== undefined && String(rateRaw).trim() !== '') {
+      rate = Number(rateRaw);
+      if (!isFinite(rate) || rate < 0 || rate > 10000) throw new Error('Enter a pay rate in dollars, or leave it blank.');
+      rate = round2(rate);
+    }
+    if (store.mode === 'pg') {
+      await store.pool.query('UPDATE tc_people SET pay_rate=$1 WHERE id=$2', [rate, person.id]);
+    } else {
+      const p = store.data.people.find(x => x.id === person.id);
+      if (p) p.payRate = rate;
+      saveFile();
+    }
+    return managerPerson({ ...person, payRate: rate });
+  }
+
+  // W-9 on file marker: only the year the signed form was received is
+  // kept here. A blank value clears the marker.
+  async function setPersonW9(id, yearRaw) {
+    const person = await findPersonById(id);
+    if (!person) throw new Error('That person is not on the list.');
+    let year = null;
+    if (yearRaw !== null && yearRaw !== undefined && String(yearRaw).trim() !== '') {
+      if (!/^\d{4}$/.test(String(yearRaw).trim())) throw new Error('Enter the W-9 year as four digits, or leave it blank to clear it.');
+      year = Number(yearRaw);
+      if (year < 2000 || year > 2100) throw new Error('Enter the W-9 year as four digits, or leave it blank to clear it.');
+    }
+    if (store.mode === 'pg') {
+      await store.pool.query('UPDATE tc_people SET w9_year=$1 WHERE id=$2', [year, person.id]);
+    } else {
+      const p = store.data.people.find(x => x.id === person.id);
+      if (p) p.w9Year = year;
+      saveFile();
+    }
+    return managerPerson({ ...person, w9Year: year });
+  }
+
+  async function listEntriesRecent(limit) {
+    const entries = await listEntries();
+    return entries.slice(-limit).reverse().map(managerEntry);
+  }
+
+  function checkedTimes(clockInWall, clockOutWall, clockOutRequired) {
+    const ci = etWallToUtcIso(clockInWall);
+    if (!ci) throw new Error('Enter a valid clock in date and time.');
+    let co = null;
+    if (clockOutWall !== null && clockOutWall !== undefined && String(clockOutWall).trim() !== '') {
+      co = etWallToUtcIso(clockOutWall);
+      if (!co) throw new Error('Enter a valid clock out date and time.');
+    } else if (clockOutRequired) {
+      throw new Error('Enter a clock out date and time.');
+    }
+    if (co && new Date(co) <= new Date(ci)) throw new Error('Clock out must be after clock in.');
+    return { ci, co };
+  }
+
+  async function updateEntry(id, clockInWall, clockOutWall) {
+    const entries = await listEntries();
+    const entry = entries.find(e => e.id === Number(id));
+    if (!entry) throw new Error('That entry was not found.');
+    const { ci, co } = checkedTimes(clockInWall, clockOutWall, false);
+    if (store.mode === 'pg') {
+      await store.pool.query('UPDATE tc_entries SET clock_in=$1, clock_out=$2 WHERE id=$3', [ci, co, entry.id]);
+    } else {
+      const e = store.data.entries.find(x => x.id === entry.id);
+      if (e) { e.clockIn = ci; e.clockOut = co; }
+      saveFile();
+    }
+    return managerEntry({ ...entry, clockIn: ci, clockOut: co });
+  }
+
+  async function addManualEntry(personId, clockInWall, clockOutWall) {
+    const person = await findPersonById(personId);
+    if (!person) throw new Error('Pick a name from the list first.');
+    const { ci, co } = checkedTimes(clockInWall, clockOutWall, true);
+    if (store.mode === 'pg') {
+      const { rows } = await store.pool.query(
+        'INSERT INTO tc_entries (person_id, person_name, clock_in, clock_out) VALUES ($1,$2,$3,$4) RETURNING id',
+        [person.id, person.name, ci, co]);
+      return managerEntry({ id: rows[0].id, personId: person.id, name: person.name, clockIn: ci, clockOut: co });
+    }
+    const entry = { id: store.data.nextEntryId++, personId: person.id, name: person.name, clockIn: ci, clockOut: co };
+    store.data.entries.push(entry);
+    saveFile();
+    return managerEntry(entry);
+  }
+
+  async function deleteEntry(id) {
+    const entries = await listEntries();
+    const entry = entries.find(e => e.id === Number(id));
+    if (!entry) throw new Error('That entry was not found.');
+    if (store.mode === 'pg') {
+      await store.pool.query('DELETE FROM tc_entries WHERE id=$1', [entry.id]);
+    } else {
+      store.data.entries = store.data.entries.filter(x => x.id !== entry.id);
+      saveFile();
+    }
+    return { id: entry.id };
   }
 
   // Report: per person, per day rows for entries whose clock-in day (ET)
   // falls in [from, to]. Open entries are counted up to now and flagged
-  // stillClockedIn so the page can label them clearly.
-  async function buildReport(from, to) {
+  // stillClockedIn so the page can label them clearly. Pay figures are
+  // only included when includePay is set (manager mode unlocked); people
+  // with no rate get pay null so the page can show a dash.
+  async function buildReport(from, to, includePay) {
     const f = validDate(from) ? from : todayET();
     const t = validDate(to) ? to : f;
     const nowIso = new Date().toISOString();
     const entries = await listEntries();
+    const rates = new Map();
+    if (includePay) {
+      for (const p of await listPeople()) rates.set(p.name, p.payRate);
+    }
     const byPerson = new Map();
     for (const e of entries) {
       const day = etDateStr(e.clockIn);
@@ -188,33 +554,211 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     }
     const people = [...byPerson.values()].sort((a, b) => a.name.localeCompare(b.name));
     const grandTotal = round2(people.reduce((s, p) => s + p.totalHours, 0));
-    return { from: f, to: t, people, grandTotalHours: grandTotal };
+    const report = { from: f, to: t, people, grandTotalHours: grandTotal };
+    if (includePay) {
+      let grandPay = 0;
+      let anyPay = false;
+      for (const p of people) {
+        p.rate = rates.has(p.name) ? rates.get(p.name) : null;
+        p.pay = p.rate === null ? null : round2(p.totalHours * p.rate);
+        if (p.pay !== null) { grandPay = round2(grandPay + p.pay); anyPay = true; }
+      }
+      report.grandTotalPay = anyPay ? grandPay : null;
+    }
+    return report;
   }
 
   router.use(requireAuth);
 
-  // ---------------- api ----------------
+  // ---------------- api: clock ----------------
   router.get('/api/state', async (req, res) => res.json(await getState()));
   router.post('/api/clock-in', async (req, res) => {
-    try { res.json({ ok: true, entry: await clockIn(req.body.name) }); }
+    try { res.json({ ok: true, entry: await clockIn(req.body.name, req.body.pin) }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
   router.post('/api/clock-out', async (req, res) => {
-    try { res.json({ ok: true, entry: await clockOut(req.body.name) }); }
+    try { res.json({ ok: true, entry: await clockOut(req.body.name, req.body.pin) }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
   router.post('/api/people', async (req, res) => {
     try { res.json({ ok: true, person: await addPerson(req.body.name) }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
-  router.get('/api/report', async (req, res) => res.json(await buildReport(req.query.from, req.query.to)));
+  router.get('/api/report', async (req, res) => res.json(await buildReport(req.query.from, req.query.to, managerUnlocked(req))));
+
+  // ---------------- api: Form W-9 ----------------
+  // Values are validated, filled into the official PDF in memory, and
+  // emailed to Mark. Nothing is stored and nothing is logged.
+  function validateW9(body) {
+    const b = body || {};
+    const clean = (s, max) => String(s || '').trim().slice(0, max);
+    const v = {
+      name: clean(b.name, 120),
+      businessName: clean(b.businessName, 120),
+      classification: clean(b.classification, 20),
+      llcLetter: clean(b.llcLetter, 1).toUpperCase(),
+      otherText: clean(b.otherText, 120),
+      address: clean(b.address, 120),
+      city: clean(b.city, 60),
+      state: clean(b.state, 2).toUpperCase(),
+      zip: clean(b.zip, 10),
+      tinType: clean(b.tinType, 3),
+      tin: String(b.tin || '').replace(/\D/g, ''),
+      signatureName: clean(b.signatureName, 120),
+      date: clean(b.date, 10),
+    };
+    if (!v.name) throw new Error('Enter your full legal name.');
+    if (!W9_CLASS_BOXES[v.classification]) throw new Error('Pick your federal tax classification.');
+    if (v.classification === 'llc' && !/^[CSP]$/.test(v.llcLetter)) throw new Error('For an LLC, enter the tax classification letter: C, S, or P.');
+    if (v.classification === 'other' && !v.otherText) throw new Error('For Other, write in the classification.');
+    if (!v.address) throw new Error('Enter your address.');
+    if (!v.city) throw new Error('Enter your city.');
+    if (!/^[A-Z]{2}$/.test(v.state)) throw new Error('Enter your state as two letters.');
+    if (!/^\d{5}(-\d{4})?$/.test(v.zip)) throw new Error('Enter your ZIP code.');
+    if (v.tinType !== 'ssn' && v.tinType !== 'ein') throw new Error('Pick SSN or EIN for your tax ID number.');
+    if (!/^\d{9}$/.test(v.tin)) throw new Error('Your tax ID number needs to be 9 digits.');
+    if (!v.signatureName) throw new Error('Type your name as your signature.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) throw new Error('Pick the date.');
+    if (b.certify !== true) throw new Error('Please check the certification box to sign the form.');
+    return v;
+  }
+
+  // Same Gmail SMTP setup the hub uses for Legacy inquiry mail. When
+  // GMAIL_APP_PASSWORD is not set, the send is skipped (and only that
+  // fact is logged), exactly like the inquiries module.
+  let w9Transporter = null;
+  function w9Mailer() {
+    const pass = process.env.GMAIL_APP_PASSWORD || '';
+    if (!pass) return null;
+    if (!w9Transporter) {
+      const user = process.env.GMAIL_USER || 'n4128r@gmail.com';
+      const nodemailer = require('nodemailer');
+      w9Transporter = nodemailer.createTransport({
+        host: 'smtp.gmail.com', port: 465, secure: true,
+        auth: { user, pass },
+      });
+      w9Transporter._fromUser = user;
+    }
+    return w9Transporter;
+  }
+
+  async function sendW9Mail(v, pdfBytes) {
+    const t = w9Mailer();
+    if (!t) { console.log('w9 prepared, mail skipped: GMAIL_APP_PASSWORD not set'); return false; }
+    const fileName = 'Form-W9-' + v.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '.pdf';
+    await t.sendMail({
+      from: '"Starship V Time Clock" <' + t._fromUser + '>',
+      to: 'mark@spurling.net',
+      subject: 'Completed Form W-9, ' + v.name,
+      text: [
+        'A completed Form W-9 for ' + v.name + ' is attached.',
+        '',
+        'It was filled out and signed on the Starship V time clock page and emailed straight to you.',
+        'Nothing from the form is stored on the hub.',
+      ].join('\n'),
+      attachments: [{ filename: fileName, content: Buffer.from(pdfBytes) }],
+    });
+    return true;
+  }
+
+  // Tiny in-memory rate limit, same idea as the inquiries module.
+  const w9Hits = new Map();
+  function w9RateLimited(ip) {
+    const now = Date.now();
+    const arr = (w9Hits.get(ip) || []).filter(t => now - t < 10 * 60 * 1000);
+    arr.push(now);
+    w9Hits.set(ip, arr);
+    return arr.length > 5;
+  }
+
+  router.post('/api/w9', async (req, res) => {
+    try {
+      if (w9RateLimited(req.ip || '')) throw new Error('Too many tries. Please wait a bit and try again.');
+      const v = validateW9(req.body);
+      const pdfBytes = await fillW9Pdf(v);
+      let emailed = false;
+      try {
+        emailed = await sendW9Mail(v, pdfBytes);
+      } catch (e) {
+        console.error('w9 mail failed');
+        return res.status(500).json({ error: 'Your form was filled out, but the email could not be sent. Please tell the captain.' });
+      }
+      res.json({ ok: true, emailed });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // ---------------- api: manager ----------------
+  router.get('/api/manager/status', async (req, res) => {
+    res.json({ pinSet: !!(await getSetting('manager_pin_hash')), unlocked: managerUnlocked(req) });
+  });
+  router.post('/api/manager/setup', async (req, res) => {
+    try {
+      if (await getSetting('manager_pin_hash')) throw new Error('A manager PIN is already set. Unlock with it instead.');
+      const pin = String(req.body.pin || '');
+      if (!/^\d{4,6}$/.test(pin)) throw new Error('Pick a manager PIN of 4 to 6 digits.');
+      if (pin !== String(req.body.pinConfirm || '')) throw new Error('The two PINs do not match. Try again.');
+      await setSetting('manager_pin_hash', hashSecret(pin));
+      setManagerCookie(res);
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/manager/unlock', async (req, res) => {
+    try {
+      const stored = await getSetting('manager_pin_hash');
+      if (!stored) throw new Error('No manager PIN is set yet. Create one first.');
+      if (!verifySecret(String(req.body.pin || ''), stored)) throw new Error('That PIN does not match. Please try again.');
+      setManagerCookie(res);
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/manager/lock', (req, res) => {
+    clearManagerCookie(res);
+    res.json({ ok: true });
+  });
+  router.get('/api/manager/people', requireManager, async (req, res) => {
+    res.json({ people: (await listPeople()).map(managerPerson) });
+  });
+  router.post('/api/manager/people', requireManager, async (req, res) => {
+    try { res.json({ ok: true, person: await addPerson(req.body.name) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/manager/people/:id/pin', requireManager, async (req, res) => {
+    try { res.json({ ok: true, person: await setPersonPin(req.params.id, req.body.pin) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/manager/people/:id/rate', requireManager, async (req, res) => {
+    try { res.json({ ok: true, person: await setPersonRate(req.params.id, req.body.rate) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/manager/people/:id/w9', requireManager, async (req, res) => {
+    try { res.json({ ok: true, person: await setPersonW9(req.params.id, req.body.year) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.get('/api/manager/entries', requireManager, async (req, res) => {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 200);
+    res.json({ entries: await listEntriesRecent(limit) });
+  });
+  router.post('/api/manager/entries', requireManager, async (req, res) => {
+    try { res.json({ ok: true, entry: await addManualEntry(req.body.personId, req.body.clockIn, req.body.clockOut) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.put('/api/manager/entries/:id', requireManager, async (req, res) => {
+    try { res.json({ ok: true, entry: await updateEntry(req.params.id, req.body.clockIn, req.body.clockOut) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.delete('/api/manager/entries/:id', requireManager, async (req, res) => {
+    try { res.json({ ok: true, deleted: await deleteEntry(req.params.id) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
 
   // ---------------- app shell ----------------
   router.get('/report', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'report.html')));
+  router.get('/manager', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'manager.html')));
+  router.get('/w9', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'w9.html')));
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'timeclock')));
 
   return { router, ready: init() };
 }
 
-module.exports = { createTimeClock };
+module.exports = { createTimeClock, fillW9Pdf };

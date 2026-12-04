@@ -13,7 +13,8 @@
   main{padding:14px 16px 90px;max-width:560px;margin:0 auto}
   .panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
   label{display:block;font-size:13px;color:var(--mut);margin-bottom:6px;font-weight:600}
-  select,input[type=text]{width:100%;padding:13px;border:1px solid var(--line);border-radius:10px;font-size:17px;background:#fff;color:var(--ink)}
+  select,input[type=text],input[type=password]{width:100%;padding:13px;border:1px solid var(--line);border-radius:10px;font-size:17px;background:#fff;color:var(--ink)}
+  .pinhint{font-size:13px;color:var(--mut);margin-top:6px;min-height:16px}
   .clockrow{display:flex;gap:10px;margin-top:14px}
   .bigbtn{flex:1;border:0;border-radius:12px;padding:20px 10px;font-size:19px;font-weight:800;cursor:pointer;color:#fff}
   .bigbtn.in{background:var(--green)} .bigbtn.out{background:var(--red)}
@@ -36,12 +37,15 @@
 <header>
   <a class="logout" href="/logout">Sign out</a> <a class="logout" href="/" style="margin-right:12px;background:linear-gradient(160deg,#0b2239,#12365a);color:#fff;padding:8px 16px;border:1px solid #c9a227;border-radius:999px;text-decoration:none;font-weight:600;letter-spacing:1.5px;font-size:13px"><span style="color:#c9a227;font-size:14px">&#9875;</span> HOME</a>
   <h1>Starship V Time Clock</h1>
-  <div class="sub">Pick your name, then clock in or out. Times are Eastern.</div>
+  <div class="sub">Pick your name, enter your PIN, then clock in or out. Times are Eastern.</div>
 </header>
 <main>
   <section class="panel">
     <label for="personSel">Your name</label>
     <select id="personSel"></select>
+    <label for="pinInput" style="margin-top:14px">Your PIN</label>
+    <input type="password" id="pinInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="4 digit PIN">
+    <div class="pinhint" id="pinHint"></div>
     <div class="clockrow">
       <button class="bigbtn in" id="clockInBtn" type="button">Clock In</button>
       <button class="bigbtn out" id="clockOutBtn" type="button">Clock Out</button>
@@ -57,6 +61,14 @@
     <div style="font-size:14px;color:var(--mut)">See hours by person and day, for today, this week, or any dates you pick.</div>
     <div class="btnrow">
       <a class="btn gold" href="/timeclock/report">Open the report</a>
+      <a class="btn" href="/timeclock/manager">Manager</a>
+    </div>
+  </section>
+  <section class="panel">
+    <h3>Tax form</h3>
+    <div style="font-size:14px;color:var(--mut)">New crew fill this out once a year. It goes straight to the captain as a completed copy of the official IRS form. Nothing you type is saved on this site.</div>
+    <div class="btnrow">
+      <a class="btn gold" href="/timeclock/w9">Form W-9 (fill out once a year)</a>
     </div>
   </section>
   <section class="panel">

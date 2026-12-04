@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Starship V Time Clock Manager</title>
+<style>
+  :root{--navy:#0d2137;--navy2:#12314f;--gold:#f5b301;--red:#d64545;--green:#2e9e62;--ink:#14232f;--mut:#5c6b78;--line:#dde4ea;--bg:#f4f6f8}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--navy);color:#fff;padding:14px 16px 14px;position:sticky;top:0;z-index:30}
+  header h1{font-size:19px;margin:0 0 2px} header .sub{font-size:12px;color:#b9cbdd}
+  .logout{float:right;color:#b9cbdd;font-size:12px}
+  main{padding:14px 16px 90px;max-width:640px;margin:0 auto}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+  label{display:block;font-size:13px;color:var(--mut);margin-bottom:6px;font-weight:600}
+  select,input[type=text],input[type=password],input[type=number],input[type=datetime-local]{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:#fff;color:var(--ink)}
+  .btn{display:inline-block;border:0;border-radius:8px;padding:10px 14px;font-weight:700;font-size:14px;cursor:pointer;background:var(--navy);color:#fff;text-decoration:none}
+  .btn.gold{background:var(--gold);color:var(--ink)} .btn.alt{background:#e8edf1;color:var(--ink)} .btn.red{background:var(--red)}
+  .btn.small{padding:7px 10px;font-size:13px}
+  .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .msg{margin-top:12px;font-size:15px;font-weight:600;min-height:20px}
+  .msg.ok{color:#1d6b41} .msg.err{color:#a12b2b}
+  h3{color:var(--navy);margin:0 0 8px;font-size:16px}
+  .note{font-size:13.5px;color:var(--mut);line-height:1.5}
+  .person{border-top:1px solid var(--line);padding:12px 0}
+  .person:first-of-type{border-top:0}
+  .person .nm{font-weight:700;font-size:16px}
+  .person .st{font-size:13px;color:var(--mut);margin:2px 0 8px}
+  .setrow{display:flex;gap:8px;margin-top:8px;align-items:end}
+  .setrow .fld{flex:1}
+  .setrow label{margin-bottom:4px;font-size:12px}
+  .entry{border-top:1px solid var(--line);padding:10px 0;font-size:14.5px}
+  .entry:first-of-type{border-top:0}
+  .entry .who{font-weight:700}
+  .entry .open{color:#a16207;font-weight:700;font-size:12.5px}
+  .editbox{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px}
+  .grid2{display:flex;gap:8px;flex-wrap:wrap}
+  .grid2 .fld{flex:1;min-width:150px}
+  [hidden]{display:none !important}
+</style>
+</head>
+<body>
+<header>
+  <a class="logout" href="/logout">Sign out</a> <a class="logout" href="/" style="margin-right:12px;background:linear-gradient(160deg,#0b2239,#12365a);color:#fff;padding:8px 16px;border:1px solid #c9a227;border-radius:999px;text-decoration:none;font-weight:600;letter-spacing:1.5px;font-size:13px"><span style="color:#c9a227;font-size:14px">&#9875;</span> HOME</a>
+  <h1>Time Clock Manager</h1>
+  <div class="sub">PINs, pay rates, W-9 markers and entry fixes. Times are Eastern.</div>
+</header>
+<main>
+  <section class="panel" id="gatePanel">
+    <div id="setupBox" hidden>
+      <h3>Create the manager PIN</h3>
+      <div class="note">First time here: pick a manager PIN of 4 to 6 digits. You will use it to unlock these tools. Crew PINs are set after you unlock.</div>
+      <label for="setupPin" style="margin-top:12px">Manager PIN</label>
+      <input type="password" id="setupPin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="4 to 6 digits">
+      <label for="setupPin2" style="margin-top:10px">Enter it again</label>
+      <input type="password" id="setupPin2" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="Same PIN again">
+      <div class="btnrow"><button class="btn gold" id="setupBtn" type="button">Create PIN and unlock</button></div>
+    </div>
+    <div id="unlockBox" hidden>
+      <h3>Unlock manager mode</h3>
+      <label for="unlockPin">Manager PIN</label>
+      <input type="password" id="unlockPin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="Manager PIN">
+      <div class="btnrow"><button class="btn gold" id="unlockBtn" type="button">Unlock</button></div>
+    </div>
+    <div class="msg" id="gateMsg"></div>
+    <div class="btnrow">
+      <a class="btn alt" href="/timeclock">Back to the clock</a>
+      <a class="btn alt" href="/timeclock/report">Hours report</a>
+    </div>
+  </section>
+
+  <div id="mgrPanel" hidden>
+    <section class="panel">
+      <h3>People</h3>
+      <div id="peopleList"></div>
+      <div class="setrow">
+        <div class="fld"><label for="newName">Add a person</label><input type="text" id="newName" placeholder="New name" autocomplete="off"></div>
+        <button class="btn" id="addPersonBtn" type="button">Add</button>
+      </div>
+      <div class="msg" id="peopleMsg"></div>
+    </section>
+    <section class="panel">
+      <h3>Add a missed shift</h3>
+      <div class="note">For a shift that was never clocked. Times are Eastern.</div>
+      <div class="grid2" style="margin-top:10px">
+        <div class="fld"><label for="manPerson">Person</label><select id="manPerson"></select></div>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <div class="fld"><label for="manIn">Clock in</label><input type="datetime-local" id="manIn"></div>
+        <div class="fld"><label for="manOut">Clock out</label><input type="datetime-local" id="manOut"></div>
+      </div>
+      <div class="btnrow"><button class="btn gold" id="manAddBtn" type="button">Add this shift</button></div>
+      <div class="msg" id="manMsg"></div>
+    </section>
+    <section class="panel">
+      <h3>Recent entries</h3>
+      <div class="note">Tap Edit to fix the times on an entry. To close a forgotten entry, tap Edit, set the clock out time, and save. Clearing the clock out time on a closed entry opens it again.</div>
+      <div id="entriesList" style="margin-top:8px"></div>
+      <div class="msg" id="entriesMsg"></div>
+    </section>
+    <section class="panel">
+      <div class="btnrow" style="margin-top:0">
+        <button class="btn red" id="lockBtn" type="button">Lock manager mode</button>
+        <a class="btn alt" href="/timeclock">Back to the clock</a>
+        <a class="btn alt" href="/timeclock/report">Hours report</a>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="/timeclock/manager.js"></script>
+</body>
+</html>
