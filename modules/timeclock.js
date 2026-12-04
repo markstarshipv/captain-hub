@@ -15,7 +15,8 @@
 // each person; only that year is stored, never the form or a tax ID.
 // Crew can also complete a Form W-9 on the /timeclock/w9 page: the
 // values are filled into the official IRS PDF in memory and emailed
-// to Mark, and are never stored or logged anywhere in the hub.
+// to Mark (CC Shahzain), and are never stored or logged anywhere in
+// the hub.
 // Clock in and out also capture the phone's location when the crew
 // member allows it; a clock action never waits on or fails over
 // location. Captured points are checked against a geofence around
@@ -754,6 +755,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     await t.sendMail({
       from: '"Starship V Time Clock" <' + t._fromUser + '>',
       to: 'mark@spurling.net',
+      cc: 'shahzain@gmail.com',
       subject: 'Completed Form W-9, ' + v.name,
       text: [
         'A completed Form W-9 for ' + v.name + ' is attached.',
