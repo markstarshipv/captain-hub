@@ -16,7 +16,10 @@
 // Crew can also complete a Form W-9 on the /timeclock/w9 page: the
 // values are filled into the official IRS PDF in memory and emailed
 // to Mark (CC Shahzain), and are never stored or logged anywhere in
-// the hub.
+// the hub. Crew can likewise sign the Legacy Nautical Non-Disclosure
+// and Non-Disparagement Agreement on the /timeclock/nda page: the
+// signed agreement is built as a PDF in memory and emailed to Mark
+// (CC Shahzain), and is never stored or logged anywhere in the hub.
 // Clock in and out also capture the phone's location when the crew
 // member allows it; a clock action never waits on or fails over
 // location. Captured points are checked against a geofence around
@@ -208,6 +211,133 @@ async function fillW9Pdf(v) {
   page.drawText(v.signatureName, { x: 150, y: 192, size: 14, font: sigFont });
   const [yy, mm, dd] = v.date.split('-');
   page.drawText(mm + '/' + dd + '/' + yy, { x: 435, y: 192, size: 11, font: helvetica });
+  return doc.save();
+}
+
+// ---- Non-Disclosure Agreement PDF ----
+// There is no template file for the Legacy Nautical Non-Disclosure and
+// Non-Disparagement Agreement, so the complete agreement is laid out
+// from text with pdf-lib: title, the six sections, and the signature
+// blocks, with the Receiving Party name, typed signature, and signing
+// date filled in. The Disclosing Party (Legacy Nautical) signature and
+// date lines are left blank for countersignature. The submitted values
+// exist only in the request and in the in-memory PDF that is emailed
+// to Mark; they are never written to the database, to disk, or to any
+// log.
+const NDA_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function ndaLongDate(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m) return String(ymd || '');
+  return NDA_MONTHS[Number(m[2]) - 1] + ' ' + Number(m[3]) + ', ' + m[1];
+}
+function ndaShortDate(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m) return String(ymd || '');
+  return m[2] + '/' + m[3] + '/' + m[1];
+}
+function ndaWrapLines(text, font, size, maxWidth) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const trial = line ? line + ' ' + w : w;
+    if (!line || font.widthOfTextAtSize(trial, size) <= maxWidth) line = trial;
+    else { lines.push(line); line = w; }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+async function buildNdaPdf(v) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const sigFont = await doc.embedFont(StandardFonts.TimesRomanItalic);
+  const W = 612;
+  const H = 792;
+  const M = 64;
+  const maxW = W - 2 * M;
+  let page = doc.addPage([W, H]);
+  let y = H - M;
+  const ensure = h => { if (y - h < M) { page = doc.addPage([W, H]); y = H - M; } };
+  const para = (text, opts = {}) => {
+    const f = opts.font || font;
+    const size = opts.size || 11;
+    const leading = opts.leading || size * 1.45;
+    const indent = opts.indent || 0;
+    for (const ln of ndaWrapLines(text, f, size, maxW - indent)) {
+      ensure(leading);
+      page.drawText(ln, { x: M + indent, y: y - size, size, font: f });
+      y -= leading;
+    }
+    y -= opts.after === undefined ? 8 : opts.after;
+  };
+  const heading = text => para(text, { font: bold, size: 11.5, after: 4 });
+  const centered = (text, size, f) => {
+    ensure(size * 1.7);
+    page.drawText(text, { x: (W - f.widthOfTextAtSize(text, size)) / 2, y: y - size, size, font: f });
+    y -= size * 1.7;
+  };
+  // A "Label: ____" line for the blank countersignature fields.
+  const blankLine = label => {
+    ensure(26);
+    page.drawText(label, { x: M, y: y - 11, size: 11, font });
+    const lx = M + font.widthOfTextAtSize(label, 11) + 4;
+    page.drawLine({ start: { x: lx, y: y - 12 }, end: { x: lx + 220, y: y - 12 }, thickness: 0.7 });
+    y -= 26;
+  };
+  // A "Label: value" line, the value in the signature script font.
+  const signedLine = (label, value) => {
+    ensure(26);
+    page.drawText(label, { x: M, y: y - 11, size: 11, font });
+    const lx = M + font.widthOfTextAtSize(label, 11) + 4;
+    page.drawText(value, { x: lx, y: y - 12.5, size: 13.5, font: sigFont });
+    page.drawLine({ start: { x: lx, y: y - 14 }, end: { x: lx + 220, y: y - 14 }, thickness: 0.7 });
+    y -= 26;
+  };
+
+  centered('NON-DISCLOSURE AND NON-DISPARAGEMENT AGREEMENT', 13, bold);
+  y -= 6;
+  para('This Non-Disclosure and Non-Disparagement Agreement (\u201cAgreement\u201d) is made and entered into as of ' + ndaLongDate(v.date) + ' by and between:', { after: 10 });
+  para('Legacy Nautical', { font: bold, after: 2 });
+  para('(\u201cDisclosing Party\u201d)', { after: 10 });
+  para('and', { after: 6 });
+  para(v.name, { font: bold, after: 2 });
+  para('(\u201cReceiving Party\u201d)', { after: 14 });
+
+  heading('1. Definition of Confidential Information');
+  para('For purposes of this Agreement, \u201cConfidential Information\u201d means any and all information disclosed by the Disclosing Party to the Receiving Party, whether in written, oral, electronic, or other form, that is designated as confidential or that reasonably should be understood to be confidential. This includes, but is not limited to, business strategies, financial information, operational procedures, customer lists, and personal information.');
+
+  heading('2. Obligations of Receiving Party');
+  para('The Receiving Party agrees to:', { after: 4 });
+  para('a. Maintain the confidentiality of the Confidential Information and not disclose it to any third parties without the prior written consent of the Disclosing Party.', { indent: 18, after: 4 });
+  para('b. Take all reasonable precautions to protect the confidentiality of the Confidential Information. Including all conversation on board with guests.', { indent: 18, after: 4 });
+  para('c. No contact information will be exchanged between guests or clients. Adding guests or clients on Instagram or any other platform is not allowed.', { indent: 18 });
+
+  heading('3. Non-Disparagement');
+  para('The Receiving Party agrees not to make any statements, whether written or oral, that disparage or negatively affect the Disclosing Party\u2019s reputation, business, or personal character. This obligation applies to any communication with third parties, including but not limited to, social media, professional networks, and personal conversations.');
+
+  heading('4. Duration');
+  para('The obligations of the Receiving Party under this Agreement shall continue indefinitely, even after the termination of employment.');
+
+  heading('5. Governing Law');
+  para('This Agreement shall be governed by and construed in accordance with the laws of the State of Florida.');
+
+  heading('6. Entire Agreement');
+  para('This Agreement constitutes the entire agreement between the parties concerning the subject matter hereof and supersedes all prior agreements and understandings, whether written or oral, relating to that subject matter.');
+
+  para('IN WITNESS WHEREOF, the parties hereto have executed this Non-Disclosure and Non-Disparagement Agreement as of the date first above written.', { after: 16 });
+
+  para('Disclosing Party:', { font: bold, after: 6 });
+  para('Legacy Nautical', { after: 12 });
+  blankLine('Signature:');
+  blankLine('Date:');
+  y -= 10;
+  para('Receiving Party:', { font: bold, after: 6 });
+  para('Name: ' + v.name, { after: 12 });
+  signedLine('Signature:', v.signatureName);
+  para('Date: ' + ndaShortDate(v.date), { after: 0 });
+
   return doc.save();
 }
 
@@ -794,6 +924,72 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
+  // ---------------- api: Non-Disclosure Agreement ----------------
+  // Values are validated, the complete agreement is built as a PDF in
+  // memory, and emailed to Mark (CC Shahzain) through the same mailer
+  // the W-9 form uses. Nothing is stored and nothing is logged.
+  function validateNda(body) {
+    const b = body || {};
+    const clean = (s, max) => String(s || '').trim().slice(0, max);
+    const v = {
+      name: clean(b.name, 120),
+      signatureName: clean(b.signatureName, 120),
+      date: clean(b.date, 10),
+    };
+    if (!v.name) throw new Error('Enter your full name.');
+    if (!v.signatureName) throw new Error('Type your name as your signature.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) throw new Error('Pick the date.');
+    if (b.certify !== true) throw new Error('Please check the box confirming you have read and agree to the agreement.');
+    return v;
+  }
+
+  async function sendNdaMail(v, pdfBytes) {
+    const t = w9Mailer();
+    if (!t) { console.log('nda prepared, mail skipped: GMAIL_APP_PASSWORD not set'); return false; }
+    const fileName = 'Non-Disclosure-Agreement-' + v.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '.pdf';
+    await t.sendMail({
+      from: '"Starship V Time Clock" <' + t._fromUser + '>',
+      to: 'mark@spurling.net',
+      cc: 'shahzain@gmail.com',
+      subject: 'Completed Non-Disclosure Agreement, ' + v.name,
+      text: [
+        'A completed Non-Disclosure and Non-Disparagement Agreement for ' + v.name + ' is attached.',
+        '',
+        'It was read and signed on the Starship V time clock page and emailed straight to you.',
+        'The Disclosing Party signature and date lines are blank in the PDF for countersignature.',
+        'Nothing from the form is stored on the hub.',
+      ].join('\n'),
+      attachments: [{ filename: fileName, content: Buffer.from(pdfBytes) }],
+    });
+    return true;
+  }
+
+  // Tiny in-memory rate limit, same idea as the W-9 form.
+  const ndaHits = new Map();
+  function ndaRateLimited(ip) {
+    const now = Date.now();
+    const arr = (ndaHits.get(ip) || []).filter(t => now - t < 10 * 60 * 1000);
+    arr.push(now);
+    ndaHits.set(ip, arr);
+    return arr.length > 5;
+  }
+
+  router.post('/api/nda', async (req, res) => {
+    try {
+      if (ndaRateLimited(req.ip || '')) throw new Error('Too many tries. Please wait a bit and try again.');
+      const v = validateNda(req.body);
+      const pdfBytes = await buildNdaPdf(v);
+      let emailed = false;
+      try {
+        emailed = await sendNdaMail(v, pdfBytes);
+      } catch (e) {
+        console.error('nda mail failed');
+        return res.status(500).json({ error: 'Your agreement was filled out, but the email could not be sent. Please tell the captain.' });
+      }
+      res.json({ ok: true, emailed });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   // ---------------- api: manager ----------------
   router.get('/api/manager/status', async (req, res) => {
     res.json({ pinSet: !!(await getSetting('manager_pin_hash')), unlocked: managerUnlocked(req) });
@@ -862,10 +1058,11 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   router.get('/report', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'report.html')));
   router.get('/manager', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'manager.html')));
   router.get('/w9', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'w9.html')));
+  router.get('/nda', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'nda.html')));
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'timeclock')));
 
   return { router, ready: init() };
 }
 
-module.exports = { createTimeClock, fillW9Pdf };
+module.exports = { createTimeClock, fillW9Pdf, buildNdaPdf };
