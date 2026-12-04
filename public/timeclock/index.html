@@ -37,6 +37,12 @@
   .pop .big{font-size:19px;font-weight:800;color:var(--navy);margin-bottom:8px}
   .pop .txt{font-size:16px;line-height:1.5}
   .pop .btn{margin-top:16px;width:100%;padding:14px;font-size:16px}
+  .checklist h4{color:var(--navy);margin:16px 0 4px;font-size:15px}
+  .dayband{background:var(--navy);color:#fff;font-weight:800;font-size:15px;border-radius:8px;padding:8px 12px;margin:18px 0 2px}
+  ul.check{list-style:none;margin:0;padding:0}
+  ul.check li{position:relative;padding:6px 0 6px 30px;font-size:14.5px;line-height:1.45;border-bottom:1px solid #eef2f5}
+  ul.check li:last-child{border-bottom:0}
+  ul.check li::before{content:"\2610";position:absolute;left:2px;top:5px;font-size:18px;color:var(--navy)}
 </style>
 </head>
 <body>
@@ -57,6 +63,81 @@
       <button class="bigbtn out" id="clockOutBtn" type="button">Clock Out</button>
     </div>
     <div class="msg" id="msg"></div>
+  </section>
+  <section class="panel">
+    <h3>Also required</h3>
+    <div style="font-size:14.5px">The Par Inventory count and the Post-Trip Checklist must be completed.</div>
+    <div class="btnrow">
+      <a class="btn gold" href="/inventory">Complete the inventory count</a>
+      <a class="btn" href="/posttrip">Complete the post-trip checklist</a>
+    </div>
+  </section>
+  <section class="panel checklist">
+    <h3>Steward Checklist</h3>
+    <div style="font-size:14px;color:var(--mut)">Your cleaning and restock duties. Friday is the big day: work through the boat from the flybridge down, then the apartment.</div>
+    <h4>Every month or so (about every 4 to 6 weeks)</h4>
+    <ul class="check">
+      <li>Move the seat cushions and wash under them (hair and dirt collect under there)</li>
+    </ul>
+    <div class="dayband">Friday</div>
+    <h4>Exterior</h4>
+    <ul class="check">
+      <li>Wash the boat with Boat Wash (pink bottle), the general boat wash. Start at the flybridge and work your way down: gravity helps, and the soap running down the sides works on the lower decks as you go</li>
+      <li>Non-skid floors: use the non-skid cleaner</li>
+      <li>Seats and cushions: use the mildew cleaner and a hand brush</li>
+      <li>Do NOT remove the cover on the flybridge helm to wash. There are electronics there and they must not get wet</li>
+    </ul>
+    <h4>Tanks and ice</h4>
+    <ul class="check">
+      <li>Check the fresh water tank level and fill to the level the captain calls for, typically half or 3/4 tank</li>
+      <li>Check the black water holding tank and empty as needed</li>
+      <li>Flybridge icemaker: remove the ice, refill the trays in the freezer in the galley</li>
+      <li>Check the galley refrigerator and freezer</li>
+    </ul>
+    <h4>Staterooms</h4>
+    <ul class="check">
+      <li>Straighten all beds, make them look as nice as possible, watch wrinkles and pillow placement</li>
+      <li>Dust the staterooms</li>
+      <li>Sweep the floors into the corners and edges with the broom, before vacuuming</li>
+      <li>Vacuum all floors</li>
+      <li>Mop with the Swiffer if needed, and at least once every other week</li>
+      <li>Clean the bathrooms: wipe out the shower, clean the toilets and put a Lysol blue dot in each toilet, wipe out the sinks, clean the mirrors and all glass surfaces</li>
+    </ul>
+    <h4>Salon and galley</h4>
+    <ul class="check">
+      <li>Dust the salon and galley</li>
+      <li>Replace the tablecloth if dirty</li>
+      <li>Restock chips</li>
+      <li>Restock drinks in the refrigerator and organize them</li>
+      <li>Restock fruit and display it appropriately</li>
+      <li>Fix all cushion covers on the couches using the knife stored with the headsets</li>
+      <li>Do the boat laundry</li>
+    </ul>
+    <h4>Apartment</h4>
+    <ul class="check">
+      <li>Change the bed sheets, and wash the set you remove</li>
+      <li>Do the laundry in the basket in the master bathroom. Dress shirts do NOT go in the dryer: hang them up wet in the closet. Everything else, fold and place on the bed</li>
+      <li>Clean the bathroom (same as the boat)</li>
+      <li>Wipe dust off the furniture, and sweep and vacuum the floor</li>
+      <li>Wipe the kitchen counters down</li>
+      <li>Wash the dishes and/or load the dishwasher and start it</li>
+      <li>Restock the refrigerator with drinks and such from the pantry in the hall</li>
+      <li>Clean the window to the balcony</li>
+      <li>Clean the balcony glass (once a month)</li>
+      <li>Mop the floor with the Swiffer (once a month)</li>
+    </ul>
+    <h4>After each trip (Friday night, Saturday, and Sunday)</h4>
+    <ul class="check">
+      <li>Put the cover on the flybridge helm</li>
+    </ul>
+    <h4>After the last trip of the weekend</h4>
+    <ul class="check">
+      <li>Put all covers on the seats and tables</li>
+    </ul>
+    <h4>Saturday</h4>
+    <ul class="check">
+      <li>Allow 1 to 1.5 hours to prep the food and get the plan from the captain for the day: location and timelines</li>
+    </ul>
   </section>
   <section class="panel">
     <h3>Clocked in now</h3>
