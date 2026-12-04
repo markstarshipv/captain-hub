@@ -17,6 +17,15 @@ function shiftDate(dateStr, days) {
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
 }
+function mondayOf(dateStr) {
+  const dow = new Date(dateStr + 'T12:00:00').getDay(); // 0 is Sunday
+  return shiftDate(dateStr, -((dow + 6) % 7));
+}
+// The last completed Monday to Sunday week relative to today.
+function prevWeekRange() {
+  const thisMon = mondayOf(etToday());
+  return { from: shiftDate(thisMon, -7), to: shiftDate(thisMon, -1) };
+}
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -36,7 +45,7 @@ async function run() {
   // device; without them the report shows hours only.
   const showPay = rep.people.some(p => 'pay' in p);
   const money = n => '$' + n.toFixed(2);
-  let html = '';
+  let html = '<div class="dayname" style="margin-bottom:8px">Showing ' + fmtDay(rep.from) + ' to ' + fmtDay(rep.to) + '</div>';
   for (const p of rep.people) {
     let tot = 'Total: ' + p.totalHours.toFixed(2) + ' hrs';
     if (showPay) {
@@ -69,13 +78,21 @@ $('presetToday').addEventListener('click', () => {
 });
 $('presetWeek').addEventListener('click', () => {
   const today = etToday();
-  const dow = new Date(today + 'T12:00:00').getDay(); // 0 is Sunday
-  $('fromDate').value = shiftDate(today, -dow);
+  $('fromDate').value = mondayOf(today);
   $('toDate').value = today;
+  run();
+});
+$('presetPrevWeek').addEventListener('click', () => {
+  const r = prevWeekRange();
+  $('fromDate').value = r.from;
+  $('toDate').value = r.to;
   run();
 });
 $('runBtn').addEventListener('click', run);
 
-$('fromDate').value = etToday();
-$('toDate').value = etToday();
+// Default view: the previous completed week, Monday through Sunday.
+const initialRange = prevWeekRange();
+$('presetPrevWeek').textContent = 'Previous week (Mon to Sun): ' + fmtDay(initialRange.from) + ' to ' + fmtDay(initialRange.to);
+$('fromDate').value = initialRange.from;
+$('toDate').value = initialRange.to;
 run();
