@@ -37,7 +37,7 @@ function auditStatus(a) {
   return d === 0 ? 'Balanced' : (d > 0 ? 'Over' : 'Short');
 }
 
-function createCash({ pool, dataFile, requireAuth, reportToken }) {
+function createCash({ pool, dataFile, requireAuth, reportToken, pins, gate }) {
   const router = express.Router();
   let store;
 
@@ -407,6 +407,58 @@ function createCash({ pool, dataFile, requireAuth, reportToken }) {
   });
 
   router.use(requireAuth);
+
+  // ---------------- manager PIN gate (2026-12-06, Mark's direction) -------
+  // Behind the hub sign-in, petty cash also asks for the time clock's
+  // manager PIN before it opens, so it is not available to everyone who
+  // can pull the site up. The unlock lasts 12 hours on that device. The
+  // token feeds above stay outside the gate: they answer to the report
+  // token, not to a person. If the PIN service was not wired in, the gate
+  // stays open rather than locking Mark out of his own cash book.
+  const GATE_COOKIE = 'svcashgate';
+  function cashUnlocked(req) {
+    if (!pins || !gate) return true;
+    return gate.read(req, GATE_COOKIE) === 'cash';
+  }
+  function unlockPage(error) {
+    const err = error ? `<div style="background:#5a1f1f;border:1px solid #a04444;color:#ffd7d7;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:14px">${error}</div>` : '';
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Petty Cash, PIN</title><style>body{font-family:-apple-system,system-ui,sans-serif;background:#0d2137;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+.card{background:#12314f;padding:28px;border-radius:14px;width:min(92vw,340px)}h1{font-size:19px;margin:0 0 8px}p{font-size:14px;color:#c8d6e2;margin:0 0 14px;line-height:1.45}input{width:100%;padding:12px;border-radius:8px;border:1px solid #3a5a78;background:#0a1a2c;color:#fff;font-size:16px;box-sizing:border-box}
+button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:8px;background:#f5b301;color:#14232f;font-weight:700;font-size:16px}a{color:#c8d6e2}</style></head>
+<body><form class="card" method="POST" action="/cash/unlock"><h1>Petty Cash</h1>
+<p>Enter the manager PIN to open petty cash. It is the same PIN as the time clock manager PIN.</p>
+${err}
+<input type="password" name="pin" inputmode="numeric" autocomplete="off" placeholder="Manager PIN" required>
+<button type="submit">Open petty cash</button>
+<div style="text-align:center;margin-top:16px;font-size:13.5px"><a href="/">Back to programs</a></div></form></body></html>`;
+  }
+  router.get('/unlock', async (req, res) => {
+    if (cashUnlocked(req)) return res.redirect('/cash/');
+    if (pins && !(await pins.managerPinSet())) {
+      return res.send(unlockPage('No manager PIN is set yet. Create it first in the Time Clock manager page, then come back here.'));
+    }
+    res.send(unlockPage(req.query.err ? 'That PIN does not match. Please try again.' : ''));
+  });
+  router.post('/unlock', async (req, res) => {
+    if (!pins || !gate) return res.redirect('/cash/');
+    if (!(await pins.managerPinSet())) return res.redirect('/cash/unlock');
+    if (!(await pins.verifyManagerPin(req.body.pin))) return res.redirect('/cash/unlock?err=1');
+    res.setHeader('Set-Cookie', `${GATE_COOKIE}=${gate.make('cash', 12)}; Path=/cash; HttpOnly; SameSite=Lax; Max-Age=${12 * 3600}`);
+    res.redirect('/cash/');
+  });
+  router.post('/lock', (req, res) => {
+    res.setHeader('Set-Cookie', `${GATE_COOKIE}=; Path=/cash; HttpOnly; SameSite=Lax; Max-Age=0`);
+    res.json({ ok: true });
+  });
+  router.use((req, res, next) => {
+    if (req.path === '/unlock' || req.path === '/lock') return next();
+    if (cashUnlocked(req)) return next();
+    if (req.path.startsWith('/api/') || req.path.startsWith('/receipt/') || req.path.startsWith('/export/')) {
+      return res.status(401).json({ error: 'Petty cash is locked. Enter the manager PIN.', pinRequired: true });
+    }
+    return res.redirect('/cash/unlock');
+  });
 
   // ---------------- api ----------------
   router.get('/api/state', async (req, res) => res.json(await getState()));

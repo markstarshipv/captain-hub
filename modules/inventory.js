@@ -44,7 +44,7 @@ function fmtQty(n) {
   return Number.isInteger(Number(n)) ? String(Number(n)) : String(Number(n));
 }
 
-function createInventory({ pool, dataFile, requireAuth, reportToken }) {
+function createInventory({ pool, dataFile, requireAuth, reportToken, pins, gate }) {
   const router = express.Router();
   let store;
 
@@ -67,6 +67,7 @@ function createInventory({ pool, dataFile, requireAuth, reportToken }) {
       )`);
       await pool.query(`ALTER TABLE items ADD COLUMN IF NOT EXISTS carried BOOLEAN DEFAULT FALSE`);
       await pool.query(`ALTER TABLE items ADD COLUMN IF NOT EXISTS min_order_qty NUMERIC`);
+      await pool.query(`ALTER TABLE items ADD COLUMN IF NOT EXISTS last_count_by TEXT`);
       const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM items');
       if (rows[0].n === 0) {
         for (const s of seed) {
@@ -111,6 +112,7 @@ function createInventory({ pool, dataFile, requireAuth, reportToken }) {
       cadence: r.cadence, sortOrder: r.sort_order !== undefined ? r.sort_order : r.sortOrder,
       currentCount: (r.current_count !== undefined ? r.current_count : r.currentCount) === null ? null : Number(r.current_count !== undefined ? r.current_count : r.currentCount),
       lastCountedAt: (r.last_counted_at !== undefined ? r.last_counted_at : r.lastCountedAt) || null,
+      lastCountBy: (r.last_count_by !== undefined ? r.last_count_by : r.lastCountBy) || null,
       carried: !!r.carried,
     };
   }
@@ -128,13 +130,13 @@ function createInventory({ pool, dataFile, requireAuth, reportToken }) {
   function saveFile() {
     if (store.mode === 'file') fs.writeFileSync(store.file, JSON.stringify(store.data, null, 1));
   }
-  async function updateCount(id, count) {
+  async function updateCount(id, count, byName) {
     const now = new Date().toISOString();
     if (store.mode === 'pg') {
-      await store.pool.query('UPDATE items SET current_count=$1, last_counted_at=$2, carried=FALSE WHERE id=$3', [count, now, id]);
+      await store.pool.query('UPDATE items SET current_count=$1, last_counted_at=$2, carried=FALSE, last_count_by=$3 WHERE id=$4', [count, now, byName || null, id]);
     } else {
       const it = store.data.items.find(i => i.id === id);
-      if (it) { it.currentCount = count; it.lastCountedAt = now; it.carried = false; }
+      if (it) { it.currentCount = count; it.lastCountedAt = now; it.carried = false; it.lastCountBy = byName || null; }
       saveFile();
     }
   }
@@ -320,21 +322,65 @@ function createInventory({ pool, dataFile, requireAuth, reportToken }) {
 
   router.use(requireAuth);
 
+  // ---------------- employee PIN for data entry (2026-12-06) -------------
+  // Viewing stays behind the hub sign-in alone. Entering data (counts,
+  // new count rounds, item edits, restocks, cart requests) asks for an
+  // employee PIN from the time clock's people list, so every entry
+  // carries the name of the person who made it and a signed-in stranger
+  // cannot just type numbers in. The unlock lasts 12 hours on that
+  // device. Counts are stamped with the unlocked person's name.
+  const GATE_COOKIE = 'svinvgate';
+  async function countPerson(req) {
+    if (!pins || !gate) return { id: 0, name: 'Unknown' };
+    const payload = gate.read(req, GATE_COOKIE);
+    if (!payload || !payload.startsWith('person:')) return null;
+    return await pins.personById(Number(payload.slice('person:'.length)));
+  }
+  async function requireCounter(req, res, next) {
+    const person = await countPerson(req);
+    if (!person) {
+      return res.status(403).json({ error: 'Enter your employee PIN before entering data, so the entry carries your name.', pinRequired: true });
+    }
+    req.countPerson = person;
+    next();
+  }
+  router.get('/api/pin/status', async (req, res) => {
+    const person = await countPerson(req);
+    res.json({
+      unlocked: !!person,
+      person: person ? { id: person.id, name: person.name } : null,
+      people: pins ? await pins.people() : [],
+    });
+  });
+  router.post('/api/pin/unlock', async (req, res) => {
+    try {
+      if (!pins || !gate) throw new Error('PIN entry is not available.');
+      const person = await pins.verifyPersonPin(Number(req.body.personId), req.body.pin);
+      if (!person) throw new Error('That PIN does not match for that name. If no PIN is set for you yet, the manager sets it in the Time Clock manager page.');
+      res.setHeader('Set-Cookie', `${GATE_COOKIE}=${gate.make('person:' + person.id, 12)}; Path=/inventory; HttpOnly; SameSite=Lax; Max-Age=${12 * 3600}`);
+      res.json({ ok: true, person: { id: person.id, name: person.name } });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/pin/lock', (req, res) => {
+    res.setHeader('Set-Cookie', `${GATE_COOKIE}=; Path=/inventory; HttpOnly; SameSite=Lax; Max-Age=0`);
+    res.json({ ok: true });
+  });
+
   // ---------------- api ----------------
   router.get('/api/items', async (req, res) => {
     const items = (await listItems()).map(decorate);
     const counted = items.filter(i => i.currentCount !== null).length;
     res.json({ total: items.length, counted, toOrder: items.filter(i => i.needsOrder).length, reorderCount: items.filter(i => i.status === 'reorder').length, items });
   });
-  router.post('/api/count', async (req, res) => {
+  router.post('/api/count', requireCounter, async (req, res) => {
     const id = Number(req.body.id);
     const count = req.body.count === null || req.body.count === '' ? null : Number(req.body.count);
     if (!id || (count !== null && (isNaN(count) || count < 0))) return res.status(400).json({ error: 'Bad count' });
-    await updateCount(id, count);
+    await updateCount(id, count, req.countPerson ? req.countPerson.name : null);
     res.json({ ok: true });
   });
   router.get('/api/report', async (req, res) => res.json(await buildReport()));
-  router.post('/api/cart-request', async (req, res) => {
+  router.post('/api/cart-request', requireCounter, async (req, res) => {
     const out = await createCartRequest();
     if (out.empty) return res.status(400).json({ error: 'Nothing to order. Count items first, and only items below par go in the carts.' });
     res.json({
@@ -348,13 +394,13 @@ function createInventory({ pool, dataFile, requireAuth, reportToken }) {
       request: latest ? { id: latest.id, createdAt: latest.createdAt, status: latest.status, counts: vendorCounts(latest.payload), result: latest.result, updatedAt: latest.updatedAt } : null,
     });
   });
-  router.post('/api/restock', async (req, res) => { await restockVendor(String(req.body.vendor || '')); res.json({ ok: true }); });
-  router.post('/api/newcount', async (req, res) => { await startNewCount(); res.json({ ok: true }); });
-  router.post('/api/item', async (req, res) => {
+  router.post('/api/restock', requireCounter, async (req, res) => { await restockVendor(String(req.body.vendor || '')); res.json({ ok: true }); });
+  router.post('/api/newcount', requireCounter, async (req, res) => { await startNewCount(); res.json({ ok: true }); });
+  router.post('/api/item', requireCounter, async (req, res) => {
     try { const id = await upsertItem(req.body, req.body.id ? Number(req.body.id) : null); res.json({ ok: true, id }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
-  router.post('/api/item/delete', async (req, res) => { await deleteItem(Number(req.body.id)); res.json({ ok: true }); });
+  router.post('/api/item/delete', requireCounter, async (req, res) => { await deleteItem(Number(req.body.id)); res.json({ ok: true }); });
 
   // ---------------- exports ----------------
   router.get('/export/order.pdf', async (req, res) => {

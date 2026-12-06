@@ -35,6 +35,40 @@ const REPORT_TOKEN = process.env.REPORT_TOKEN || '';
 const SECRET = crypto.createHash('sha256').update(APP_PASSWORD + ':captain-hub').digest('hex');
 const COOKIE = 'svhub';
 
+// Secondary site password, set at Mark's direction on 2026-12-06: a short
+// convenience password just for pulling the site up. Only its SHA-256 is
+// kept here; the Render APP_PASSWORD stays the master password and either
+// one signs in. The session secret stays derived from APP_PASSWORD, so
+// existing sign-ins are not disturbed when this is added or removed.
+const SITE_PASSWORD2_SHA256 = '1b365a4dfc8a9d9d77b27e0e07614e4001bb2e0ffb38676277f9155a082913c0';
+function passwordOk(pw) {
+  if (!pw) return false;
+  if (APP_PASSWORD && pw === APP_PASSWORD) return true;
+  return crypto.createHash('sha256').update(String(pw)).digest('hex') === SITE_PASSWORD2_SHA256;
+}
+
+// Signed, expiring gate values for the per-program PIN locks (petty cash
+// and Par Inventory). A gate cookie carries a small payload (which lock,
+// or which employee) plus an expiry, HMAC-signed with the hub secret.
+function gateMake(payload, hours) {
+  const exp = String(Date.now() + hours * 3600 * 1000);
+  return payload + '.' + exp + '.' + sign(payload + '.' + exp);
+}
+function gateRead(req, cookieName) {
+  const c = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(cookieName + '='));
+  if (!c) return null;
+  let val;
+  try { val = decodeURIComponent(c.slice(cookieName.length + 1)); } catch (e) { return null; }
+  const parts = val.split('.');
+  if (parts.length < 3) return null;
+  const mac = parts.pop();
+  const exp = parts.pop();
+  const payload = parts.join('.');
+  if (!exp || Number(exp) < Date.now()) return null;
+  return sign(payload + '.' + exp) === mac ? payload : null;
+}
+const gate = { make: gateMake, read: gateRead };
+
 app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -82,7 +116,7 @@ ${nextField}
 <div style="text-align:center;margin-top:16px;font-size:13.5px"><a style="color:#c8d6e2" href="/about-captain-mark">About Captain Mark</a> &nbsp;·&nbsp; <a style="color:#c8d6e2" href="/about-legacy-yacht">About Legacy Yacht</a></div></form></body></html>`);
 });
 app.post('/login', (req, res) => {
-  if (req.body.password === APP_PASSWORD) {
+  if (passwordOk(req.body.password)) {
     const exp = String(Date.now() + 30 * 24 * 3600 * 1000);
     res.setHeader('Set-Cookie', `${COOKIE}=${exp}.${sign(exp)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 24 * 3600}`);
     return res.redirect(safeNext(req.body.next) || '/');
@@ -141,8 +175,11 @@ const deps = name => ({
 });
 
 // ---------------- programs ----------------
-const inventory = createInventory(deps('inventory'));
-const cash = createCash(deps('cash'));
+// The time clock is created first: petty cash and Par Inventory borrow
+// its PIN store (manager PIN for cash, employee PINs for count entry).
+const timeclock = createTimeClock(deps('timeclock'));
+const inventory = createInventory({ ...deps('inventory'), pins: timeclock.pins, gate });
+const cash = createCash({ ...deps('cash'), pins: timeclock.pins, gate });
 const maintenance = createMaintenance(deps('maintenance'));
 const checklist = createChecklist(deps('checklist'), {
   seed: require('./seeds/checklist.json'), tablePrefix: 'ck_', page: 'posttrip',
@@ -157,7 +194,6 @@ const fuelling = createChecklist(deps('checklist-fuelling'), {
 // in bw_items (or data/attention.json); it also reads the maintenance and
 // departure stores read-only for its auto-pulled sections.
 const attention = createAttention(deps('attention'));
-const timeclock = createTimeClock(deps('timeclock'));
 // Tides is PUBLIC by Mark's decision (2026-11-09): it serves published NOAA
 // predictions and stores nothing, so it gets a pass-through instead of the
 // hub sign-in. Every other program stays behind the password.

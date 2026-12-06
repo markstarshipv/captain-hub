@@ -17,7 +17,11 @@ function todayStr() {
 async function api(path, body) {
   const opts = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
   const r = await fetch(path, opts);
-  if (r.status === 401) { location.href = '/login'; throw new Error('signed out'); }
+  if (r.status === 401) {
+    const data = await r.json().catch(() => null);
+    if (data && data.pinRequired) { location.href = '/cash/unlock'; throw new Error('PIN required'); }
+    location.href = '/login'; throw new Error('signed out');
+  }
   return r.json();
 }
 async function load() {
@@ -234,4 +238,10 @@ $('noteForm').addEventListener('submit', async e => {
 $('pdfBtn').onclick = () => saveFile('/cash/export/statement.pdf' + exportQuery(), 'Petty-Cash-Statement.pdf');
 $('xlsxBtn').onclick = () => saveFile('/cash/export/statement.xlsx' + exportQuery(), 'Petty-Cash-Statement.xlsx');
 $('csvBtn').onclick = () => saveFile('/cash/export/transactions.csv' + exportQuery(), 'Petty-Cash-Transactions.csv');
+const lockLink = $('lockLink');
+if (lockLink) lockLink.onclick = async (e) => {
+  e.preventDefault();
+  try { await fetch('/cash/lock', { method: 'POST' }); } catch (err) { /* go to the PIN page either way */ }
+  location.href = '/cash/unlock';
+};
 load().catch(e => { $('cards').innerHTML = '<div class="empty">Could not load. ' + escapeHtml(e.message) + '</div>'; });

@@ -14,7 +14,80 @@ async function api(path, body) {
   const opts = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
   const r = await fetch(path, opts);
   if (r.status === 401) { location.href = '/login'; throw new Error('signed out'); }
-  return r.json();
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 403 && data.pinRequired) {
+    showPinNeeded();
+    throw new Error(data.error || 'PIN required');
+  }
+  return data;
+}
+
+// ---- employee PIN bar: entering data asks for a PIN so every entry
+// carries the name of the person who made it ----
+let pinState = { unlocked: false, person: null, people: [] };
+function showPinNeeded() {
+  const bar = $('pinBar');
+  if (bar) { bar.scrollIntoView({ behavior: 'smooth', block: 'center' }); bar.style.borderColor = '#f5b301'; }
+  alert('Enter your employee PIN at the top of the page first, so the entry carries your name.');
+}
+function renderPinBar() {
+  const bar = $('pinBar');
+  if (!bar) return;
+  bar.style.borderColor = 'rgba(255,255,255,.25)';
+  bar.innerHTML = '';
+  if (pinState.unlocked && pinState.person) {
+    const span = document.createElement('span');
+    span.innerHTML = 'Counting as: <strong></strong>. Your entries carry your name.';
+    span.querySelector('strong').textContent = pinState.person.name;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.textContent = 'Lock';
+    btn.style.cssText = 'margin-left:12px;padding:6px 14px;border:1px solid rgba(255,255,255,.4);border-radius:8px;background:transparent;color:#fff;font-size:13px';
+    btn.onclick = async () => { await fetch('/inventory/api/pin/lock', { method: 'POST' }); await loadPin(); };
+    bar.appendChild(span); bar.appendChild(btn);
+    return;
+  }
+  const label = document.createElement('span');
+  label.textContent = 'To enter counts, pick your name and enter your PIN: ';
+  const sel = document.createElement('select');
+  sel.id = 'pinPerson';
+  sel.style.cssText = 'padding:8px;border-radius:8px;font-size:14px;margin:4px 6px 4px 0';
+  for (const p of pinState.people) {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = p.pinSet ? p.name : p.name + ' (no PIN set yet)';
+    o.disabled = !p.pinSet;
+    sel.appendChild(o);
+  }
+  if (!pinState.people.length) {
+    const o = document.createElement('option');
+    o.textContent = 'No employees yet';
+    sel.appendChild(o);
+  }
+  const input = document.createElement('input');
+  input.id = 'pinInput'; input.type = 'password'; input.inputMode = 'numeric'; input.placeholder = 'PIN'; input.autocomplete = 'off';
+  input.style.cssText = 'padding:8px;border-radius:8px;font-size:14px;width:90px;margin:4px 6px 4px 0';
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.textContent = 'Unlock';
+  btn.style.cssText = 'padding:8px 16px;border:0;border-radius:8px;background:#f5b301;color:#14232f;font-weight:700;font-size:14px';
+  btn.onclick = async () => {
+    const r = await fetch('/inventory/api/pin/unlock', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ personId: Number(sel.value), pin: input.value }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(data.error || 'That PIN did not work.'); return; }
+    input.value = '';
+    await loadPin();
+  };
+  input.onkeydown = (e) => { if (e.key === 'Enter') btn.click(); };
+  bar.appendChild(label); bar.appendChild(sel); bar.appendChild(input); bar.appendChild(btn);
+}
+async function loadPin() {
+  try {
+    const r = await fetch('/inventory/api/pin/status');
+    if (r.ok) pinState = await r.json();
+  } catch (e) { /* stay locked */ }
+  renderPinBar();
 }
 async function load() {
   const data = await api('/inventory/api/items');
@@ -88,7 +161,7 @@ function renderCards() {
       <div class="row">
         <span class="chip ${it.status}">${chipText(it.status)}</span>
         ${it.status === 'under_min' ? `<span class="meta">Have ${fmt(it.currentCount)}, min ${fmt(it.minOrderQty)}</span>` : ''}
-        ${countedAt ? `<span class="meta">${countedAt}</span>` : ''}
+        ${countedAt ? `<span class="meta">${countedAt}${it.lastCountBy ? ' · by ' + escapeHtml(it.lastCountBy) : ''}</span>` : ''}
         ${it.carried ? '<span class="carriedtag">Carried</span>' : ''}
         <button class="editbtn" type="button">Edit</button>
         <div class="stepper">
@@ -274,4 +347,5 @@ $('deleteItemBtn').onclick = async () => {
     await load();
   }
 };
+loadPin();
 load().catch(e => { $('cards').innerHTML = '<div class="empty">Could not load. ' + escapeHtml(e.message) + '</div>'; });

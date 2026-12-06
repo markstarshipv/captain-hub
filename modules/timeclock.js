@@ -1062,7 +1062,32 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'timeclock')));
 
-  return { router, ready: init() };
+  // Shared PIN service for the other programs (added 2026-12-06 at Mark's
+  // direction): petty cash opens with the manager PIN, and Par Inventory
+  // count entry opens with an employee PIN so entries carry a name. The
+  // hashes stay here, in the time clock's own store; other modules only
+  // ever get a yes or no.
+  const pins = {
+    async managerPinSet() { return !!(await getSetting('manager_pin_hash')); },
+    async verifyManagerPin(pin) {
+      const stored = await getSetting('manager_pin_hash');
+      return !!stored && verifySecret(String(pin || ''), stored);
+    },
+    async people() {
+      return (await listPeople()).map(p => ({ id: p.id, name: p.name, pinSet: !!p.pinHash }));
+    },
+    async personById(id) {
+      const p = await findPersonById(id);
+      return p ? { id: p.id, name: p.name, pinSet: !!p.pinHash } : null;
+    },
+    async verifyPersonPin(id, pin) {
+      const p = await findPersonById(id);
+      if (!p || !p.pinHash) return null;
+      return verifySecret(String(pin || ''), p.pinHash) ? { id: p.id, name: p.name } : null;
+    },
+  };
+
+  return { router, ready: init(), pins };
 }
 
 module.exports = { createTimeClock, fillW9Pdf, buildNdaPdf };
