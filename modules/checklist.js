@@ -436,6 +436,32 @@ function createChecklist({ pool, dataFile, requireAuth, reportToken }, cfg) {
     return st.openRun.id;
   }
 
+  // Rename who a finished (or open) run credits: replaces the exact
+  // "from" name with "to" in closedBy and in every per-task checkedBy
+  // entry. Used to correct the name on a completed checklist.
+  async function renameRun(runId, from, to) {
+    const runs = await listRuns();
+    const run = runs.find(r => r.id === runId);
+    if (!run) throw new Error('Run not found');
+    const closedBy = run.closedBy === from ? to : run.closedBy;
+    const byMap = { ...(run.checkedBy || {}) };
+    let changed = closedBy !== run.closedBy;
+    for (const k of Object.keys(byMap)) {
+      if (byMap[k] && byMap[k].by === from) { byMap[k] = { ...byMap[k], by: to }; changed = true; }
+    }
+    if (!changed) return { changed: false };
+    if (store.mode === 'pg') {
+      await store.pool.query(`UPDATE ${RUNS} SET closed_by=$1, checked_by=$2 WHERE id=$3`,
+        [closedBy, JSON.stringify(byMap), runId]);
+    } else {
+      const r = store.data.runs.find(x => x.id === runId);
+      r.closedBy = closedBy;
+      r.checkedBy = byMap;
+      saveFile();
+    }
+    return { changed: true };
+  }
+
   async function cancelRun() {
     if (store.mode === 'pg') {
       await store.pool.query(`DELETE FROM ${RUNS} WHERE finished_at IS NULL`);
@@ -494,6 +520,12 @@ function createChecklist({ pool, dataFile, requireAuth, reportToken }, cfg) {
   router.post('/api/run/cancel', async (req, res) => {
     await cancelRun();
     res.json({ ok: true });
+  });
+  router.post('/api/run/rename', async (req, res) => {
+    try {
+      const out = await renameRun(Number(req.body.runId), String(req.body.from || ''), String(req.body.to || ''));
+      res.json({ ok: true, ...out });
+    } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   // ---------------- app shell ----------------
