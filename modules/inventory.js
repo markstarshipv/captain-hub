@@ -140,6 +140,18 @@ function createInventory({ pool, dataFile, requireAuth, reportToken, pins, gate 
       saveFile();
     }
   }
+  async function renameCounts(from, to, sinceIso) {
+    if (store.mode === 'pg') {
+      const r = await store.pool.query('UPDATE items SET last_count_by=$1 WHERE last_count_by=$2 AND last_counted_at >= $3', [to, from, sinceIso]);
+      return r.rowCount;
+    }
+    let n = 0;
+    for (const it of store.data.items) {
+      if (it.lastCountBy === from && it.lastCountedAt && it.lastCountedAt >= sinceIso) { it.lastCountBy = to; n++; }
+    }
+    if (n) saveFile();
+    return n;
+  }
   async function restockVendor(vendor) {
     const items = await listItems();
     const now = new Date().toISOString();
@@ -333,7 +345,9 @@ function createInventory({ pool, dataFile, requireAuth, reportToken, pins, gate 
   async function countPerson(req) {
     if (!pins || !gate) return { id: 0, name: 'Unknown' };
     const payload = gate.read(req, GATE_COOKIE);
-    if (!payload || !payload.startsWith('person:')) return null;
+    if (!payload) return null;
+    if (payload === 'manager') return { id: 0, name: 'Manager' };
+    if (!payload.startsWith('person:')) return null;
     return await pins.personById(Number(payload.slice('person:'.length)));
   }
   async function requireCounter(req, res, next) {
@@ -350,16 +364,30 @@ function createInventory({ pool, dataFile, requireAuth, reportToken, pins, gate 
       unlocked: !!person,
       person: person ? { id: person.id, name: person.name } : null,
       people: pins ? await pins.people() : [],
+      managerPinSet: pins ? await pins.managerPinSet() : false,
     });
   });
   router.post('/api/pin/unlock', async (req, res) => {
     try {
       if (!pins || !gate) throw new Error('PIN entry is not available.');
+      if (String(req.body.personId) === 'manager') {
+        if (!(await pins.verifyManagerPin(req.body.pin))) throw new Error('That is not the manager PIN.');
+        res.setHeader('Set-Cookie', `${GATE_COOKIE}=${gate.make('manager', 12)}; Path=/inventory; HttpOnly; SameSite=Lax; Max-Age=${12 * 3600}`);
+        return res.json({ ok: true, person: { id: 0, name: 'Manager' } });
+      }
       const person = await pins.verifyPersonPin(Number(req.body.personId), req.body.pin);
       if (!person) throw new Error('That PIN does not match for that name. If no PIN is set for you yet, the manager sets it in the Time Clock manager page.');
       res.setHeader('Set-Cookie', `${GATE_COOKIE}=${gate.make('person:' + person.id, 12)}; Path=/inventory; HttpOnly; SameSite=Lax; Max-Age=${12 * 3600}`);
       res.json({ ok: true, person: { id: person.id, name: person.name } });
     } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/count/rename', async (req, res) => {
+    const from = String(req.body.from || '');
+    const to = String(req.body.to || '');
+    const since = String(req.body.since || '');
+    if (!from || !to || isNaN(Date.parse(since))) return res.status(400).json({ error: 'from, to and a valid since date are required' });
+    const changed = await renameCounts(from, to, new Date(since).toISOString());
+    res.json({ ok: true, changed });
   });
   router.post('/api/pin/lock', (req, res) => {
     res.setHeader('Set-Cookie', `${GATE_COOKIE}=; Path=/inventory; HttpOnly; SameSite=Lax; Max-Age=0`);

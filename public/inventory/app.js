@@ -63,6 +63,11 @@ function renderPinBar() {
     o.textContent = 'No employees yet';
     sel.appendChild(o);
   }
+  const mo = document.createElement('option');
+  mo.value = 'manager';
+  mo.textContent = pinState.managerPinSet ? 'Manager' : 'Manager (no PIN set yet)';
+  mo.disabled = !pinState.managerPinSet;
+  sel.appendChild(mo);
   const input = document.createElement('input');
   input.id = 'pinInput'; input.type = 'password'; input.inputMode = 'numeric'; input.placeholder = 'PIN'; input.autocomplete = 'off';
   input.style.cssText = 'padding:8px;border-radius:8px;font-size:14px;width:90px;margin:4px 6px 4px 0';
@@ -72,7 +77,7 @@ function renderPinBar() {
   btn.onclick = async () => {
     const r = await fetch('/inventory/api/pin/unlock', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ personId: Number(sel.value), pin: input.value }),
+      body: JSON.stringify({ personId: sel.value === 'manager' ? 'manager' : Number(sel.value), pin: input.value }),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) { alert(data.error || 'That PIN did not work.'); return; }
