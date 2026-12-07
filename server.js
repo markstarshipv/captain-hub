@@ -113,7 +113,7 @@ button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:8px;backgr
 ${nextField}
 <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
 <button type="submit">Sign in</button>
-<div style="text-align:center;margin-top:16px;font-size:13.5px"><a style="color:#c8d6e2" href="/about-captain-mark">About Captain Mark</a> &nbsp;·&nbsp; <a style="color:#c8d6e2" href="/about-legacy-yacht">About Legacy Yacht</a></div></form></body></html>`);
+<div style="text-align:center;margin-top:16px;font-size:13.5px"><a style="color:#c8d6e2" href="/">Home</a> &nbsp;·&nbsp; <a style="color:#c8d6e2" href="/about-captain-mark">About Captain Mark</a> &nbsp;·&nbsp; <a style="color:#c8d6e2" href="/about-legacy-yacht">About Legacy Yacht</a></div></form></body></html>`);
 });
 app.post('/login', (req, res) => {
   if (passwordOk(req.body.password)) {
