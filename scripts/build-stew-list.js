@@ -28,7 +28,7 @@ const ROWS = [
     'PA-C (physician assistant, certified). Candidate.'],
   ['Maleia Stew Rockstar', 'Mikesell', '', '', '', 'No', ''],
   ['Diana', 'Musalyamova', '+1 (786) 583-3883', 'luckymdiana@gmail.com', '', 'Yes',
-    'Current stewardess aboard Starship V, started around Dec 1, 2026. W-9 received Dec 4, 2026. From Russia.'],
+    'Decent worker, needs a little direct supervision. Expensive, thought she was worth $65 an hour.'],
 ];
 
 async function main() {
