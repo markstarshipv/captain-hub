@@ -108,7 +108,8 @@ function renderPeople() {
   box.innerHTML = people.map(p => {
     const st = 'PIN: ' + (p.hasPin ? 'set' : 'not set') +
       ' &middot; Rate: ' + (p.payRate === null || p.payRate === undefined ? 'none' : '$' + Number(p.payRate).toFixed(2) + ' per hour') +
-      ' &middot; W-9: ' + (p.w9Year ? 'on file, ' + p.w9Year : 'not on file');
+      ' &middot; W-9: ' + (p.w9Year ? 'on file, ' + p.w9Year : 'not on file') +
+      ' &middot; NDA: ' + (p.ndaYear ? 'on file, ' + p.ndaYear : 'not on file');
     return '<div class="person" data-id="' + p.id + '">' +
       '<div class="nm">' + esc(p.name) + '</div>' +
       '<div class="st">' + st + '</div>' +
@@ -121,6 +122,9 @@ function renderPeople() {
       '<div class="setrow"><div class="fld"><label>W-9 year received (blank clears it)</label>' +
       '<input type="text" class="w9In" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Year, for example 2026" value="' + (p.w9Year ? esc(p.w9Year) : '') + '"></div>' +
       '<button class="btn small w9Btn" type="button">Save W-9</button></div>' +
+      '<div class="setrow"><div class="fld"><label>NDA year received (blank clears it)</label>' +
+      '<input type="text" class="ndaIn" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Year, for example 2026" value="' + (p.ndaYear ? esc(p.ndaYear) : '') + '"></div>' +
+      '<button class="btn small ndaBtn" type="button">Save NDA</button></div>' +
       '</div>';
   }).join('');
   box.querySelectorAll('.person').forEach(row => {
@@ -143,6 +147,13 @@ function renderPeople() {
       try {
         const d = await call('/timeclock/api/manager/people/' + id + '/w9', 'POST', { year: row.querySelector('.w9In').value });
         showMsg($('peopleMsg'), d.person.w9Year ? 'W-9 marker saved for ' + d.person.w9Year + '.' : 'W-9 marker cleared.', true);
+        loadPeople();
+      } catch (e) { if (!guard(e)) showMsg($('peopleMsg'), e.message, false); }
+    });
+    row.querySelector('.ndaBtn').addEventListener('click', async () => {
+      try {
+        const d = await call('/timeclock/api/manager/people/' + id + '/nda', 'POST', { year: row.querySelector('.ndaIn').value });
+        showMsg($('peopleMsg'), d.person.ndaYear ? 'NDA marker saved for ' + d.person.ndaYear + '.' : 'NDA marker cleared.', true);
         loadPeople();
       } catch (e) { if (!guard(e)) showMsg($('peopleMsg'), e.message, false); }
     });

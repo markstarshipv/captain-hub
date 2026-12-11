@@ -12,7 +12,11 @@
 // settings record) can set PINs and pay rates, fix entries, close
 // forgotten entries, add manual entries, and see pay in the report.
 // The manager also marks the year a signed Form W-9 was received for
-// each person; only that year is stored, never the form or a tax ID.
+// each person, and likewise the year a signed Non-Disclosure
+// Agreement was received; only those years are stored, never the
+// forms or a tax ID. Both markers are set by hand in manager mode:
+// submitting a form on the W-9 or NDA page emails the PDF to Mark and
+// never changes the markers by itself.
 // Crew can also complete a Form W-9 on the /timeclock/w9 page: the
 // values are filled into the official IRS PDF in memory and emailed
 // to Mark (CC Shahzain), and are never stored or logged anywhere in
@@ -218,18 +222,15 @@ async function fillW9Pdf(v) {
 // There is no template file for the Legacy Nautical Non-Disclosure and
 // Non-Disparagement Agreement, so the complete agreement is laid out
 // from text with pdf-lib: title, the six sections, and the signature
-// blocks, with the Receiving Party name, typed signature, and signing
-// date filled in. The Disclosing Party (Legacy Nautical) signature and
-// date lines are left blank for countersignature. The submitted values
-// exist only in the request and in the in-memory PDF that is emailed
-// to Mark; they are never written to the database, to disk, or to any
-// log.
-const NDA_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-function ndaLongDate(ymd) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
-  if (!m) return String(ymd || '');
-  return NDA_MONTHS[Number(m[2]) - 1] + ' ' + Number(m[3]) + ', ' + m[1];
-}
+// blocks, following the signed Legacy agreement document dated
+// Dec 4th 2026 (the date line in the introduction is that fixed
+// agreement date, not the signing date). The Receiving Party name,
+// typed signature, and signing date are filled in. The Disclosing
+// Party (Legacy Nautical) signature and date lines are left blank for
+// countersignature. The submitted values exist only in the request
+// and in the in-memory PDF that is emailed to Mark; they are never
+// written to the database, to disk, or to any log.
+const NDA_AGREEMENT_DATE = 'Dec 4th 2026';
 function ndaShortDate(ymd) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
   if (!m) return String(ymd || '');
@@ -296,9 +297,9 @@ async function buildNdaPdf(v) {
     y -= 26;
   };
 
-  centered('NON-DISCLOSURE AND NON-DISPARAGEMENT AGREEMENT', 13, bold);
+  centered('NON-DISCLOSURE AND NON DISPARAGEMENT AGREEMENT', 13, bold);
   y -= 6;
-  para('This Non-Disclosure and Non-Disparagement Agreement (\u201cAgreement\u201d) is made and entered into as of ' + ndaLongDate(v.date) + ' by and between:', { after: 10 });
+  para('This Non-Disclosure and Non-Disparagement Agreement (\u201cAgreement\u201d) is made and entered into as of ' + NDA_AGREEMENT_DATE + ' by and between:', { after: 10 });
   para('Legacy Nautical', { font: bold, after: 2 });
   para('(\u201cDisclosing Party\u201d)', { after: 10 });
   para('and', { after: 6 });
@@ -335,8 +336,8 @@ async function buildNdaPdf(v) {
   y -= 10;
   para('Receiving Party:', { font: bold, after: 6 });
   para('Name: ' + v.name, { after: 12 });
+  para('Date: ' + ndaShortDate(v.date), { after: 12 });
   signedLine('Signature:', v.signatureName);
-  para('Date: ' + ndaShortDate(v.date), { after: 0 });
 
   return doc.save();
 }
@@ -367,6 +368,10 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       // was received). The form itself and any tax ID numbers are never
       // stored in the hub.
       await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS w9_year INTEGER');
+      // NDA tracking is the same kind of year marker: the year a
+      // signed Non-Disclosure Agreement was received. The agreement
+      // itself is never stored in the hub.
+      await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS nda_year INTEGER');
       // Location captured at clock in and out, when the crew member's
       // phone shares it. Null columns mean the location was not shared.
       await pool.query('ALTER TABLE tc_entries ADD COLUMN IF NOT EXISTS in_lat DOUBLE PRECISION');
@@ -399,9 +404,9 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
           entries: [],
         };
       }
-      // Normalize older files: every person gains pinHash, payRate and
-      // w9Year slots and the data gains a settings record, without
-      // losing data.
+      // Normalize older files: every person gains pinHash, payRate,
+      // w9Year and ndaYear slots and the data gains a settings record,
+      // without losing data.
       data.settings = data.settings || {};
       data.people = (data.people || []).map(p => ({
         id: p.id,
@@ -409,6 +414,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         pinHash: p.pinHash || null,
         payRate: p.payRate === undefined || p.payRate === null || p.payRate === '' ? null : Number(p.payRate),
         w9Year: p.w9Year === undefined || p.w9Year === null || p.w9Year === '' ? null : Number(p.w9Year),
+        ndaYear: p.ndaYear === undefined || p.ndaYear === null || p.ndaYear === '' ? null : Number(p.ndaYear),
       }));
       data.entries = (data.entries || []).map(e => ({ ...e, inLoc: e.inLoc || null, outLoc: e.outLoc || null }));
       data.nextPersonId = data.nextPersonId || (data.people.reduce((m, p) => Math.max(m, p.id), 0) + 1);
@@ -416,7 +422,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       // who is missing (no PIN, no rate; the manager sets those).
       for (const name of seed.people) {
         if (!data.people.some(p => p.name === name)) {
-          data.people.push({ id: data.nextPersonId++, name, pinHash: null, payRate: null, w9Year: null });
+          data.people.push({ id: data.nextPersonId++, name, pinHash: null, payRate: null, w9Year: null, ndaYear: null });
         }
       }
       data.nextEntryId = data.nextEntryId || (data.entries.reduce((m, e) => Math.max(m, e.id), 0) + 1);
@@ -437,16 +443,18 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   function rowToPerson(r) {
     const rate = r.pay_rate !== undefined ? r.pay_rate : r.payRate;
     const w9 = r.w9_year !== undefined ? r.w9_year : r.w9Year;
+    const nda = r.nda_year !== undefined ? r.nda_year : r.ndaYear;
     return {
       id: r.id,
       name: r.name,
       pinHash: (r.pin_hash !== undefined ? r.pin_hash : r.pinHash) || null,
       payRate: rate === null || rate === undefined || rate === '' ? null : Number(rate),
       w9Year: w9 === null || w9 === undefined || w9 === '' ? null : Number(w9),
+      ndaYear: nda === null || nda === undefined || nda === '' ? null : Number(nda),
     };
   }
   function publicPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash }; }
-  function managerPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash, payRate: p.payRate, w9Year: p.w9Year }; }
+  function managerPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash, payRate: p.payRate, w9Year: p.w9Year, ndaYear: p.ndaYear }; }
   // One captured location off a stored row, from either the Postgres
   // columns (in_lat / in_lng / in_acc) or the JSON field (inLoc).
   function entryLoc(r, pgPrefix, jsKey) {
@@ -642,7 +650,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       const { rows } = await store.pool.query('INSERT INTO tc_people (name) VALUES ($1) RETURNING id', [clean]);
       return { id: rows[0].id, name: clean };
     }
-    const person = { id: store.data.nextPersonId++, name: clean, pinHash: null, payRate: null, w9Year: null };
+    const person = { id: store.data.nextPersonId++, name: clean, pinHash: null, payRate: null, w9Year: null, ndaYear: null };
     store.data.people.push(person);
     saveFile();
     return { id: person.id, name: person.name };
@@ -701,6 +709,30 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       saveFile();
     }
     return managerPerson({ ...person, w9Year: year });
+  }
+
+  // NDA on file marker, the same shape as the W-9 marker: only the
+  // year the signed Non-Disclosure Agreement was received is kept
+  // here. A blank value clears the marker. Like the W-9 marker, it is
+  // set by hand in manager mode; signing the agreement on the NDA page
+  // emails the PDF to Mark and does not set this by itself.
+  async function setPersonNda(id, yearRaw) {
+    const person = await findPersonById(id);
+    if (!person) throw new Error('That person is not on the list.');
+    let year = null;
+    if (yearRaw !== null && yearRaw !== undefined && String(yearRaw).trim() !== '') {
+      if (!/^\d{4}$/.test(String(yearRaw).trim())) throw new Error('Enter the NDA year as four digits, or leave it blank to clear it.');
+      year = Number(yearRaw);
+      if (year < 2000 || year > 2100) throw new Error('Enter the NDA year as four digits, or leave it blank to clear it.');
+    }
+    if (store.mode === 'pg') {
+      await store.pool.query('UPDATE tc_people SET nda_year=$1 WHERE id=$2', [year, person.id]);
+    } else {
+      const p = store.data.people.find(x => x.id === person.id);
+      if (p) p.ndaYear = year;
+      saveFile();
+    }
+    return managerPerson({ ...person, ndaYear: year });
   }
 
   async function listEntriesRecent(limit) {
@@ -1043,6 +1075,10 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   });
   router.post('/api/manager/people/:id/w9', requireManager, async (req, res) => {
     try { res.json({ ok: true, person: await setPersonW9(req.params.id, req.body.year) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/manager/people/:id/nda', requireManager, async (req, res) => {
+    try { res.json({ ok: true, person: await setPersonNda(req.params.id, req.body.year) }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
   router.get('/api/manager/entries', requireManager, async (req, res) => {

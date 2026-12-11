@@ -9,23 +9,16 @@ function showMsg(text, ok) {
 function etToday() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-function longDate(ymd) {
-  const p = String(ymd || '').split('-');
-  if (p.length !== 3 || !MONTHS[Number(p[1]) - 1]) return '';
-  return MONTHS[Number(p[1]) - 1] + ' ' + Number(p[2]) + ', ' + p[0];
-}
-// The agreement header shows the signing date, and the Receiving Party
-// line shows the name as it is typed, so the text being signed always
-// matches what goes into the PDF.
+// The agreement itself is dated Dec 4th 2026, as in the signed Legacy
+// document, so the header date does not change; only the Receiving
+// Party line follows the name as it is typed, and the date picked
+// below is the signing date that goes in the signature block.
 function syncAgreement() {
-  $('agreeDate').textContent = longDate($('fDate').value) || longDate(etToday());
   const name = $('fName').value.trim();
   $('agreeName').textContent = name || 'Receiving Party name';
 }
 
 $('fDate').value = etToday();
-$('fDate').addEventListener('change', syncAgreement);
 $('fName').addEventListener('input', syncAgreement);
 syncAgreement();
 
