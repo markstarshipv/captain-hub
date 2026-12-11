@@ -9,7 +9,7 @@ const ExcelJS = require('exceljs');
 const HEADERS = ['First Name', 'Last Name', 'Phone', 'Email', 'Instagram', 'Worked With Us Before', 'Notes'];
 const ROWS = [
   ['Ilani', 'Obando', '+17862139747', 'Ilaniobando@gmail.com', '@ilani.nani', 'Yes',
-    'Bilingual English/Spanish. FIU marketing degree. Two years as a hostess at Kiki on the River. Started aboard Starship V Dec 11, 2026; W-9 and NDA received Dec 11, 2026.'],
+    'New. Learning different parts of the boat, so she\'s slow right now. Not sure her level of attention to detail or how fast she\'ll be. But she\'s still new.'],
   ['Franchesca', '', '+1 (786) 961-1431', '', '', 'Yes',
     'Referred by Kori. Has worked aboard Starship V before. Not available for the Dec 12, 2026 outing.'],
   ['Daniela', '', '+1 (786) 523-2677', '', '', 'No',
