@@ -379,11 +379,12 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       )`);
-      const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM tc_people');
-      if (!rows[0].n) {
-        for (const name of seed.people) {
-          await pool.query('INSERT INTO tc_people (name) VALUES ($1) ON CONFLICT (name) DO NOTHING', [name]);
-        }
+      // Seed people are reconciled on every boot, not just into an
+      // empty table: anyone named in seeds/timeclock.json who is not
+      // on the list yet is added (no PIN, no rate; the manager sets
+      // those). Existing people are never touched by this.
+      for (const name of seed.people) {
+        await pool.query('INSERT INTO tc_people (name) VALUES ($1) ON CONFLICT (name) DO NOTHING', [name]);
       }
       store = { mode: 'pg', pool };
     } else {
@@ -411,6 +412,13 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       }));
       data.entries = (data.entries || []).map(e => ({ ...e, inLoc: e.inLoc || null, outLoc: e.outLoc || null }));
       data.nextPersonId = data.nextPersonId || (data.people.reduce((m, p) => Math.max(m, p.id), 0) + 1);
+      // Same seed reconcile as the Postgres path: add any seed person
+      // who is missing (no PIN, no rate; the manager sets those).
+      for (const name of seed.people) {
+        if (!data.people.some(p => p.name === name)) {
+          data.people.push({ id: data.nextPersonId++, name, pinHash: null, payRate: null, w9Year: null });
+        }
+      }
       data.nextEntryId = data.nextEntryId || (data.entries.reduce((m, e) => Math.max(m, e.id), 0) + 1);
       store = { mode: 'file', file: dataFile, data };
       saveFile();

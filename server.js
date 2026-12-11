@@ -190,6 +190,14 @@ const departure = createChecklist(deps('checklist-departure'), {
 const fuelling = createChecklist(deps('checklist-fuelling'), {
   seed: require('./seeds/fuelling.json'), tablePrefix: 'ck_fuel_', page: 'fuelling',
 });
+// Friday Fixings: the steward's Friday prep and provisions list (boat
+// wash, tanks, staterooms, salon/galley, apartment, weekend covers and
+// Saturday food prep), added 2026-12-11 at Mark's direction as its own
+// main-menu page for the stewardess. Same checklist machinery, own
+// tables (ck_fri_) and own data file.
+const friday = createChecklist(deps('checklist-friday'), {
+  seed: require('./seeds/friday.json'), tablePrefix: 'ck_fri_', page: 'friday',
+});
 // Before We Leave: the pre-departure attention screen. Its own items live
 // in bw_items (or data/attention.json); it also reads the maintenance and
 // departure stores read-only for its auto-pulled sections.
@@ -213,6 +221,7 @@ app.use('/maintenance', maintenance.router);
 app.use('/posttrip', checklist.router);
 app.use('/departure', departure.router);
 app.use('/fuelling', fuelling.router);
+app.use('/friday', friday.router);
 app.use('/before-we-leave', attention.router);
 app.use('/timeclock', timeclock.router);
 app.use('/tides', tides.router);
@@ -223,6 +232,6 @@ app.use('/', inquiries.router);
 // pages; the password is asked only when a visitor clicks into a program.
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
-Promise.all([inventory.ready, cash.ready, maintenance.ready, checklist.ready, departure.ready, fuelling.ready, attention.ready, timeclock.ready, tides.ready, inquiries.ready])
+Promise.all([inventory.ready, cash.ready, maintenance.ready, checklist.ready, departure.ready, fuelling.ready, friday.ready, attention.ready, timeclock.ready, tides.ready, inquiries.ready])
   .then(() => app.listen(PORT, () => console.log(`Captain Hub listening on ${PORT} (store: ${pool ? 'pg' : 'file'})`)))
   .catch(e => { console.error('Store init failed', e); process.exit(1); });
