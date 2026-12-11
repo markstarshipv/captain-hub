@@ -611,6 +611,18 @@ ${err}
     res.end();
   });
 
+  // Stewardess contact list (Mark, 2026-12-11). The file lives in private/,
+  // outside public/, and this route sits behind the manager PIN gate above,
+  // so the list is only downloadable after the PIN unlock, same as the rest
+  // of petty cash. Rebuild the file with scripts/build-stew-list.js.
+  router.get('/export/stew-list.xlsx', (req, res) => {
+    const file = path.join(__dirname, '..', 'private', 'stew-list.xlsx');
+    if (!fs.existsSync(file)) return res.status(404).json({ error: 'Stewardess list is not on the server yet.' });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="Stewardess-List.xlsx"');
+    res.sendFile(file);
+  });
+
   // ---------------- app shell ----------------
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'cash', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'cash')));
