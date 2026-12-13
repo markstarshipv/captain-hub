@@ -44,7 +44,7 @@ function fmtQty(n) {
   return Number.isInteger(Number(n)) ? String(Number(n)) : String(Number(n));
 }
 
-function createInventory({ pool, dataFile, requireAuth, reportToken, pins, gate }) {
+function createInventory({ pool, dataFile, requireAuth, reportToken, pins, gate, sessionLevel }) {
   const router = express.Router();
   let store;
 
@@ -341,14 +341,22 @@ function createInventory({ pool, dataFile, requireAuth, reportToken, pins, gate 
   // carries the name of the person who made it and a signed-in stranger
   // cannot just type numbers in. The unlock lasts 12 hours on that
   // device. Counts are stamped with the unlocked person's name.
+  // Since 2026-12-13 a manager-level hub sign-in also unlocks entry
+  // (stamped Manager); the guest code never does. See countPerson.
   const GATE_COOKIE = 'svinvgate';
   async function countPerson(req) {
     if (!pins || !gate) return { id: 0, name: 'Unknown' };
     const payload = gate.read(req, GATE_COOKIE);
-    if (!payload) return null;
     if (payload === 'manager') return { id: 0, name: 'Manager' };
-    if (!payload.startsWith('person:')) return null;
-    return await pins.personById(Number(payload.slice('person:'.length)));
+    if (payload && payload.startsWith('person:')) return await pins.personById(Number(payload.slice('person:'.length)));
+    if (payload) return null;
+    // A manager sign-in alone unlocks data entry (Mark's direction,
+    // 2026-12-13), so Marley can enter counts from a manager session
+    // without the PIN. Guest-code sign-ins do not unlock entry; crew
+    // still use their employee PINs, and entries made this way are
+    // stamped Manager, same as a manager PIN unlock.
+    if (sessionLevel && sessionLevel(req) === 'manager') return { id: 0, name: 'Manager' };
+    return null;
   }
   async function requireCounter(req, res, next) {
     const person = await countPerson(req);

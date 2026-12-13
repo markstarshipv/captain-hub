@@ -45,12 +45,19 @@ const SITE_PASSWORD2_SHA256 = '1b365a4dfc8a9d9d77b27e0e07614e4001bb2e0ffb3867627
 // hand out and have deactivated later. Only its SHA-256 is kept here. To
 // deactivate, delete this constant and its check in passwordOk, then push.
 const GUEST_PASSWORD_SHA256 = 'a1133c2be1ac92a059e8345f2e6bd946d171d43c76ae442a2d744cb624c8b37a';
-function passwordOk(pw) {
-  if (!pw) return false;
-  if (APP_PASSWORD && pw === APP_PASSWORD) return true;
+// Sign-in levels: the master password and the secondary site password are
+// manager level; the guest code is guest level. The level rides in the
+// session cookie so programs can tell them apart (Par Inventory data entry
+// unlocks for a manager sign-in alone; see modules/inventory.js).
+function passwordLevel(pw) {
+  if (!pw) return null;
+  if (APP_PASSWORD && pw === APP_PASSWORD) return 'manager';
   const h = crypto.createHash('sha256').update(String(pw)).digest('hex');
-  return h === SITE_PASSWORD2_SHA256 || h === GUEST_PASSWORD_SHA256;
+  if (h === SITE_PASSWORD2_SHA256) return 'manager';
+  if (h === GUEST_PASSWORD_SHA256) return 'guest';
+  return null;
 }
+function passwordOk(pw) { return passwordLevel(pw) !== null; }
 
 // Signed, expiring gate values for the per-program PIN locks (petty cash
 // and Par Inventory). A gate cookie carries a small payload (which lock,
@@ -79,15 +86,29 @@ app.use(express.urlencoded({ extended: true }));
 
 // ---------------- hub auth ----------------
 function sign(v) { return crypto.createHmac('sha256', SECRET).update(v).digest('hex'); }
-function authed(req) {
-  if (!APP_PASSWORD) return true;
+function sessionLevel(req) {
+  if (!APP_PASSWORD) return 'manager';
   const c = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(COOKIE + '='));
-  if (!c) return false;
+  if (!c) return null;
   const val = c.slice(COOKIE.length + 1);
-  const [exp, mac] = val.split('.');
-  if (!exp || !mac || Number(exp) < Date.now()) return false;
-  return sign(exp) === mac;
+  const parts = val.split('.');
+  if (parts.length === 3) {
+    const [exp, level, mac] = parts;
+    if (!exp || Number(exp) < Date.now()) return null;
+    if (level !== 'manager' && level !== 'guest') return null;
+    return sign(exp + '.' + level) === mac ? level : null;
+  }
+  if (parts.length === 2) {
+    // Sessions signed in before levels existed: still valid for viewing,
+    // but not manager level, so data entry stays PIN locked until the
+    // visitor signs in again.
+    const [exp, mac] = parts;
+    if (!exp || !mac || Number(exp) < Date.now()) return null;
+    return sign(exp) === mac ? 'legacy' : null;
+  }
+  return null;
 }
+function authed(req) { return sessionLevel(req) !== null; }
 // Used by the program routers: inside a mounted router req.path is relative
 // to the mount point, so /api/, /export/ and /receipt/ checks work exactly
 // as they did in the standalone apps. Page requests bounce to the sign-in
@@ -121,9 +142,10 @@ ${nextField}
 <div style="text-align:center;margin-top:16px;font-size:13.5px"><a style="color:#c8d6e2" href="/">Home</a> &nbsp;·&nbsp; <a style="color:#c8d6e2" href="/about-captain-mark">About Captain Mark</a> &nbsp;·&nbsp; <a style="color:#c8d6e2" href="/about-legacy-yacht">About Legacy Yacht</a></div></form></body></html>`);
 });
 app.post('/login', (req, res) => {
-  if (passwordOk(req.body.password)) {
+  const level = passwordLevel(req.body.password);
+  if (level) {
     const exp = String(Date.now() + 30 * 24 * 3600 * 1000);
-    res.setHeader('Set-Cookie', `${COOKIE}=${exp}.${sign(exp)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 24 * 3600}`);
+    res.setHeader('Set-Cookie', `${COOKIE}=${exp}.${level}.${sign(exp + '.' + level)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 24 * 3600}`);
     return res.redirect(safeNext(req.body.next) || '/');
   }
   res.redirect('/login');
@@ -177,6 +199,7 @@ const deps = name => ({
   dataFile: path.join(dataDir, name + '.json'),
   requireAuth,
   reportToken: REPORT_TOKEN,
+  sessionLevel,
 });
 
 // ---------------- programs ----------------
