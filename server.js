@@ -41,10 +41,15 @@ const COOKIE = 'svhub';
 // one signs in. The session secret stays derived from APP_PASSWORD, so
 // existing sign-ins are not disturbed when this is added or removed.
 const SITE_PASSWORD2_SHA256 = '1b365a4dfc8a9d9d77b27e0e07614e4001bb2e0ffb38676277f9155a082913c0';
+// Guest site password, set at Mark's direction on 2026-12-13: a code he can
+// hand out and have deactivated later. Only its SHA-256 is kept here. To
+// deactivate, delete this constant and its check in passwordOk, then push.
+const GUEST_PASSWORD_SHA256 = 'a1133c2be1ac92a059e8345f2e6bd946d171d43c76ae442a2d744cb624c8b37a';
 function passwordOk(pw) {
   if (!pw) return false;
   if (APP_PASSWORD && pw === APP_PASSWORD) return true;
-  return crypto.createHash('sha256').update(String(pw)).digest('hex') === SITE_PASSWORD2_SHA256;
+  const h = crypto.createHash('sha256').update(String(pw)).digest('hex');
+  return h === SITE_PASSWORD2_SHA256 || h === GUEST_PASSWORD_SHA256;
 }
 
 // Signed, expiring gate values for the per-program PIN locks (petty cash
