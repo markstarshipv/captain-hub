@@ -37,7 +37,7 @@ function auditStatus(a) {
   return d === 0 ? 'Balanced' : (d > 0 ? 'Over' : 'Short');
 }
 
-function createCash({ pool, dataFile, requireAuth, reportToken, pins, gate }) {
+function createCash({ pool, dataFile, requireAuth, reportToken, pins, gate, sessionLevel }) {
   const router = express.Router();
   let store;
 
@@ -418,7 +418,14 @@ function createCash({ pool, dataFile, requireAuth, reportToken, pins, gate }) {
   const GATE_COOKIE = 'svcashgate';
   function cashUnlocked(req) {
     if (!pins || !gate) return true;
-    return gate.read(req, GATE_COOKIE) === 'cash';
+    if (gate.read(req, GATE_COOKIE) === 'cash') return true;
+    // A manager-level hub sign-in also opens petty cash (Mark's direction,
+    // 2026-12-14, same change he approved for Par Inventory entry on
+    // 2026-12-13), so Marley can log receipts from a manager session.
+    // Guest-code sign-ins never open petty cash; the manager PIN still
+    // works as before.
+    if (sessionLevel && sessionLevel(req) === 'manager') return true;
+    return false;
   }
   function unlockPage(error) {
     const err = error ? `<div style="background:#5a1f1f;border:1px solid #a04444;color:#ffd7d7;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:14px">${error}</div>` : '';
