@@ -837,6 +837,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       for (const p of people) {
         p.rate = rates.has(p.name) ? rates.get(p.name) : null;
         p.pay = p.rate === null ? null : round2(p.totalHours * p.rate);
+        for (const d of p.days) d.pay = p.rate === null ? null : round2(d.hours * p.rate);
         if (p.pay !== null) { grandPay = round2(grandPay + p.pay); anyPay = true; }
       }
       report.grandTotalPay = anyPay ? grandPay : null;

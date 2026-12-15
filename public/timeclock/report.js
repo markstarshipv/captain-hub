@@ -45,25 +45,31 @@ async function run() {
   // device; without them the report shows hours only.
   const showPay = rep.people.some(p => 'pay' in p);
   const money = n => '$' + n.toFixed(2);
+  const hrs = n => (Math.round(n * 100) / 100).toString();
   let html = '<div class="dayname" style="margin-bottom:8px">Showing ' + fmtDay(rep.from) + ' to ' + fmtDay(rep.to) + '</div>';
   for (const p of rep.people) {
-    let tot = 'Total: ' + p.totalHours.toFixed(2) + ' hrs';
+    html += '<div class="person"><h3>' + esc(p.name) + '</h3>';
     if (showPay) {
-      tot += ' &middot; ' + (p.pay === null || p.pay === undefined ? 'Pay: -' : 'Pay: ' + money(p.pay));
+      html += '<div class="dayname">' + (p.rate === null || p.rate === undefined ? 'No pay rate set' : 'Rate: ' + money(p.rate) + ' an hour') + '</div>';
     }
-    html += '<div class="person"><h3>' + esc(p.name) + '<span class="tot">' + tot + '</span></h3>';
-    if (showPay) {
-      html += '<div class="dayname">' + (p.rate === null || p.rate === undefined ? 'No pay rate set' : 'Rate: ' + money(p.rate) + ' per hour') + '</div>';
-    }
-    html += '<table><tr><th>Day</th><th>In</th><th>Out</th><th class="hrs">Hours</th></tr>';
     for (const d of p.days) {
-      html += '<tr><td>' + fmtDay(d.date) + '</td><td>' + fmtTime(d.clockIn) + '</td><td>' +
-        (d.stillClockedIn ? '<span class="open">Still clocked in</span>' : fmtTime(d.clockOut)) +
-        '</td><td class="hrs">' + d.hours.toFixed(2) + (d.stillClockedIn ? ' so far' : '') + '</td></tr>';
+      let line = '<div class="shift"><span>' + fmtDay(d.date) + ': ' + fmtTime(d.clockIn) + ' to ' +
+        (d.stillClockedIn ? 'now' : fmtTime(d.clockOut)) + ', ' + hrs(d.hours) + ' hrs' +
+        (d.stillClockedIn ? ' so far' : '') + '</span>';
+      if (showPay) {
+        line += '<span class="amt">' + (d.pay === null || d.pay === undefined ? '-' : money(d.pay)) + '</span>';
+      }
+      line += '</div>';
+      html += line;
     }
-    html += '</table></div>';
+    let tot = '<div class="ptotal"><span>Total: ' + hrs(p.totalHours) + ' hrs</span>';
+    if (showPay) {
+      tot += '<span class="amt">' + (p.pay === null || p.pay === undefined ? '-' : money(p.pay)) + '</span>';
+    }
+    tot += '</div>';
+    html += tot + '</div>';
   }
-  html += '<div class="grand"><span>Grand total</span><span>' + rep.grandTotalHours.toFixed(2) + ' hrs</span></div>';
+  html += '<div class="grand"><span>Grand total</span><span>' + hrs(rep.grandTotalHours) + ' hrs</span></div>';
   if (showPay && rep.grandTotalPay !== null && rep.grandTotalPay !== undefined) {
     html += '<div class="grand" style="border-top:0;margin-top:4px"><span>Pay total</span><span>' + money(rep.grandTotalPay) + '</span></div>';
   }
