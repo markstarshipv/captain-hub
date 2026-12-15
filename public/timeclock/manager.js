@@ -108,6 +108,7 @@ function renderPeople() {
   box.innerHTML = people.map(p => {
     const st = 'PIN: ' + (p.hasPin ? 'set' : 'not set') +
       ' &middot; Rate: ' + (p.payRate === null || p.payRate === undefined ? 'none' : '$' + Number(p.payRate).toFixed(2) + ' per hour') +
+      ' &middot; Email: ' + (p.email ? esc(p.email) : 'not on file') +
       ' &middot; W-9: ' + (p.w9Year ? 'on file, ' + p.w9Year : 'not on file') +
       ' &middot; NDA: ' + (p.ndaYear ? 'on file, ' + p.ndaYear : 'not on file');
     return '<div class="person" data-id="' + p.id + '">' +
@@ -119,6 +120,9 @@ function renderPeople() {
       '<div class="setrow"><div class="fld"><label>Pay rate, dollars per hour</label>' +
       '<input type="text" class="rateIn" inputmode="decimal" autocomplete="off" placeholder="Blank for none" value="' + (p.payRate === null || p.payRate === undefined ? '' : esc(p.payRate)) + '"></div>' +
       '<button class="btn small rateBtn" type="button">Save rate</button></div>' +
+      '<div class="setrow"><div class="fld"><label>Email address (payroll summaries go here)</label>' +
+      '<input type="text" class="emailIn" inputmode="email" autocomplete="off" placeholder="name@example.com" value="' + (p.email ? esc(p.email) : '') + '"></div>' +
+      '<button class="btn small emailBtn" type="button">Save email</button></div>' +
       '<div class="setrow"><div class="fld"><label>W-9 year received (blank clears it)</label>' +
       '<input type="text" class="w9In" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Year, for example 2026" value="' + (p.w9Year ? esc(p.w9Year) : '') + '"></div>' +
       '<button class="btn small w9Btn" type="button">Save W-9</button></div>' +
@@ -140,6 +144,13 @@ function renderPeople() {
       try {
         await call('/timeclock/api/manager/people/' + id + '/rate', 'POST', { rate: row.querySelector('.rateIn').value });
         showMsg($('peopleMsg'), 'Pay rate saved.', true);
+        loadPeople();
+      } catch (e) { if (!guard(e)) showMsg($('peopleMsg'), e.message, false); }
+    });
+    row.querySelector('.emailBtn').addEventListener('click', async () => {
+      try {
+        await call('/timeclock/api/manager/people/' + id + '/email', 'POST', { email: row.querySelector('.emailIn').value });
+        showMsg($('peopleMsg'), 'Email saved.', true);
         loadPeople();
       } catch (e) { if (!guard(e)) showMsg($('peopleMsg'), e.message, false); }
     });

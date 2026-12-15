@@ -43,6 +43,15 @@ const TZ = 'America/New_York';
 function etDateStr(iso) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 }
+function fmtTimeET(iso) {
+  return new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+}
+function fmtDayShort(dateStr) {
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(dateStr + 'T12:00:00'));
+}
+function fmtDayLong(dateStr) {
+  return new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(dateStr + 'T12:00:00'));
+}
 function todayET() { return etDateStr(new Date().toISOString()); }
 function validDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')); }
 function hoursBetween(a, b) { return (new Date(b) - new Date(a)) / 3600000; }
@@ -152,6 +161,7 @@ function requireManager(req, res, next) {
 // the in-memory PDF that is emailed to Mark; they are never written
 // to the database, to disk, or to any log.
 const W9_TEMPLATE = path.join(__dirname, '..', 'templates', 'fw9.pdf');
+const LEGACY_LOGO = path.join(__dirname, '..', 'templates', 'legacy-logo.png');
 let w9TemplateBytes = null;
 function loadW9Template() {
   if (!w9TemplateBytes) w9TemplateBytes = fs.readFileSync(W9_TEMPLATE);
@@ -247,6 +257,58 @@ function ndaWrapLines(text, font, size, maxWidth) {
   }
   if (line) lines.push(line);
   return lines;
+}
+
+// Payroll summary PDF (2026-12-15): one clean page per employee. The
+// Legacy logo at the top, the days worked as single lines, and one
+// total line: total hours x pay rate = total pay. Nothing else.
+async function buildPayrollPdf(person, rep) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const W = 612;
+  const H = 792;
+  const M = 64;
+  const page = doc.addPage([W, H]);
+  let y = H - 56;
+  const money = n => '$' + Number(n).toFixed(2);
+  const hrs = n => String(Math.round(Number(n) * 100) / 100);
+  const centered = (text, size, f) => {
+    page.drawText(text, { x: (W - f.widthOfTextAtSize(text, size)) / 2, y: y - size, size, font: f });
+    y -= size * 1.8;
+  };
+  const line = (text, size, f) => { page.drawText(text, { x: M, y: y - size, size, font: f }); y -= size * 1.9; };
+  const rule = () => {
+    y -= 2;
+    page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8 });
+    y -= 16;
+  };
+  try {
+    if (fs.existsSync(LEGACY_LOGO)) {
+      const logo = await doc.embedPng(fs.readFileSync(LEGACY_LOGO));
+      const h = 92;
+      const w = h * (logo.width / logo.height);
+      page.drawImage(logo, { x: (W - w) / 2, y: y - h, width: w, height: h });
+      y -= h + 14;
+    }
+  } catch (e) { /* the logo is decoration; the summary still prints */ }
+  centered('Payroll Summary', 17, bold);
+  centered('Starship V', 11.5, font);
+  y -= 6;
+  line('Employee: ' + person.name, 12, bold);
+  line('Period: ' + fmtDayLong(rep.from) + ' to ' + fmtDayLong(rep.to), 11.5, font);
+  rule();
+  for (const d of rep.days) {
+    const when = d.stillClockedIn ? 'still clocked in' : fmtTimeET(d.clockIn) + ' to ' + fmtTimeET(d.clockOut);
+    let text = fmtDayLong(d.date) + ': ' + when + ', ' + hrs(d.hours) + ' hrs';
+    if (d.pay !== null && d.pay !== undefined) text += ', ' + money(d.pay);
+    line(text, 11.5, font);
+  }
+  rule();
+  line('Total: ' + hrs(rep.totalHours) + ' hrs x ' + money(rep.rate) + ' per hour = ' + money(rep.pay), 13, bold);
+  y -= 10;
+  line('Thank you for your work aboard Starship V.', 11, font);
+  return await doc.save();
 }
 
 async function buildNdaPdf(v) {
@@ -364,6 +426,9 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       // to run against the already-live tables.
       await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS pin_hash TEXT');
       await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS pay_rate NUMERIC(10,2)');
+      // Email address on the employee profile (added 2026-12-15): the
+      // payroll summary email from the hours report goes to this address.
+      await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS email TEXT');
       // W-9 tracking is only a year marker (the year a signed Form W-9
       // was received). The form itself and any tax ID numbers are never
       // stored in the hub.
@@ -441,6 +506,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         name: p.name,
         pinHash: p.pinHash || null,
         payRate: p.payRate === undefined || p.payRate === null || p.payRate === '' ? null : Number(p.payRate),
+        email: p.email || null,
         w9Year: p.w9Year === undefined || p.w9Year === null || p.w9Year === '' ? null : Number(p.w9Year),
         ndaYear: p.ndaYear === undefined || p.ndaYear === null || p.ndaYear === '' ? null : Number(p.ndaYear),
       }));
@@ -455,7 +521,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       // who is missing (no PIN, no rate; the manager sets those).
       for (const name of seed.people) {
         if (!data.people.some(p => p.name === name)) {
-          data.people.push({ id: data.nextPersonId++, name, pinHash: null, payRate: null, w9Year: null, ndaYear: null });
+          data.people.push({ id: data.nextPersonId++, name, pinHash: null, payRate: null, email: null, w9Year: null, ndaYear: null });
         }
       }
       data.nextEntryId = data.nextEntryId || (data.entries.reduce((m, e) => Math.max(m, e.id), 0) + 1);
@@ -482,12 +548,13 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       name: r.name,
       pinHash: (r.pin_hash !== undefined ? r.pin_hash : r.pinHash) || null,
       payRate: rate === null || rate === undefined || rate === '' ? null : Number(rate),
+      email: r.email || null,
       w9Year: w9 === null || w9 === undefined || w9 === '' ? null : Number(w9),
       ndaYear: nda === null || nda === undefined || nda === '' ? null : Number(nda),
     };
   }
   function publicPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash }; }
-  function managerPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash, payRate: p.payRate, w9Year: p.w9Year, ndaYear: p.ndaYear }; }
+  function managerPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash, payRate: p.payRate, email: p.email || null, w9Year: p.w9Year, ndaYear: p.ndaYear }; }
   // One captured location off a stored row, from either the Postgres
   // columns (in_lat / in_lng / in_acc) or the JSON field (inLoc).
   function entryLoc(r, pgPrefix, jsKey) {
@@ -683,7 +750,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       const { rows } = await store.pool.query('INSERT INTO tc_people (name) VALUES ($1) RETURNING id', [clean]);
       return { id: rows[0].id, name: clean };
     }
-    const person = { id: store.data.nextPersonId++, name: clean, pinHash: null, payRate: null, w9Year: null, ndaYear: null };
+    const person = { id: store.data.nextPersonId++, name: clean, pinHash: null, payRate: null, email: null, w9Year: null, ndaYear: null };
     store.data.people.push(person);
     saveFile();
     return { id: person.id, name: person.name };
@@ -721,6 +788,26 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       saveFile();
     }
     return managerPerson({ ...person, payRate: rate });
+  }
+
+  // Email address on the employee profile: the payroll summary from the
+  // hours report is emailed to this address. A blank value clears it.
+  async function setPersonEmail(id, emailRaw) {
+    const person = await findPersonById(id);
+    if (!person) throw new Error('No such person.');
+    let email = null;
+    if (emailRaw !== null && emailRaw !== undefined && String(emailRaw).trim() !== '') {
+      email = String(emailRaw).trim().slice(0, 200);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address, or leave it blank.');
+    }
+    if (store.mode === 'pg') {
+      await store.pool.query('UPDATE tc_people SET email=$1 WHERE id=$2', [email, person.id]);
+    } else {
+      const p = store.data.people.find(x => x.id === person.id);
+      if (p) p.email = email;
+      saveFile();
+    }
+    return managerPerson({ ...person, email });
   }
 
   // ---------------- employee page: tasks and notes ----------------
@@ -868,6 +955,48 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     return { id: Number(id) };
   }
 
+  // ---------------- payroll summary email (manager only) ----------------
+  // From the hours report: click an employee, hit Process, and that
+  // employee is emailed a clean one-page PDF of their hours and pay for
+  // the chosen period, CC Mark and Shahzain. The address comes from the
+  // employee's profile (set on the manager page).
+  async function processPayroll(personId, from, to) {
+    const person = await findPersonById(personId);
+    if (!person) throw new Error('No such person.');
+    if (!validDate(from) || !validDate(to)) throw new Error('Pick the period first.');
+    if (!person.email) throw new Error('No email address on file for ' + person.name + '. Add it on the Manager page first.');
+    const rep = await buildReport(from, to, true);
+    const entry = rep.people.find(p => p.id === person.id);
+    if (!entry || !entry.totalHours) throw new Error('No hours recorded for ' + person.name + ' in that period.');
+    if (entry.rate === null || entry.rate === undefined) throw new Error('No pay rate set for ' + person.name + '. Set it on the Manager page first.');
+    const pdf = await buildPayrollPdf(person, { ...entry, from: rep.from, to: rep.to });
+    const t = w9Mailer();
+    if (!t) throw new Error('The hub mailer is not set up, so nothing was sent.');
+    const money = n => '$' + Number(n).toFixed(2);
+    const hrs = n => String(Math.round(Number(n) * 100) / 100);
+    const fileName = 'Payroll-Summary-' + person.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') +
+      '-' + rep.from + '-to-' + rep.to + '.pdf';
+    await t.sendMail({
+      from: '"Starship V Time Clock" <' + t._fromUser + '>',
+      to: person.email,
+      cc: ['mark@spurling.net', 'shahzain@gmail.com'],
+      subject: 'Payroll Summary, ' + person.name + ', ' + fmtDayShort(rep.from) + ' to ' + fmtDayShort(rep.to),
+      text: [
+        'Hello ' + person.name.split(' ')[0] + ',',
+        '',
+        'Your payroll summary for ' + fmtDayLong(rep.from) + ' to ' + fmtDayLong(rep.to) + ' is attached.',
+        '',
+        'Total: ' + hrs(entry.totalHours) + ' hrs x ' + money(entry.rate) + ' per hour = ' + money(entry.pay),
+        '',
+        'Captain Mark',
+        'mark@spurling.net',
+        '(843) 250-0865',
+      ].join('\n'),
+      attachments: [{ filename: fileName, content: Buffer.from(pdf) }],
+    });
+    return { emailedTo: person.email, name: person.name, totalHours: entry.totalHours, pay: entry.pay };
+  }
+
   // W-9 on file marker: only the year the signed form was received is
   // kept here. A blank value clears the marker.
   async function setPersonW9(id, yearRaw) {
@@ -989,8 +1118,9 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     const nowIso = new Date().toISOString();
     const entries = await listEntries();
     const rates = new Map();
+    const peopleByName = new Map();
     if (includePay) {
-      for (const p of await listPeople()) rates.set(p.name, p.payRate);
+      for (const p of await listPeople()) { rates.set(p.name, p.payRate); peopleByName.set(p.name, p); }
     }
     const byPerson = new Map();
     for (const e of entries) {
@@ -1014,6 +1144,9 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       let anyPay = false;
       for (const p of people) {
         p.rate = rates.has(p.name) ? rates.get(p.name) : null;
+        const prof = peopleByName.get(p.name);
+        p.id = prof ? prof.id : null;
+        p.email = prof ? (prof.email || null) : null;
         p.pay = p.rate === null ? null : round2(p.totalHours * p.rate);
         for (const d of p.days) d.pay = p.rate === null ? null : round2(d.hours * p.rate);
         if (p.pay !== null) { grandPay = round2(grandPay + p.pay); anyPay = true; }
@@ -1289,6 +1422,14 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   });
   router.post('/api/manager/people/:id/rate', requireManager, async (req, res) => {
     try { res.json({ ok: true, person: await setPersonRate(req.params.id, req.body.rate) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/manager/people/:id/email', requireManager, async (req, res) => {
+    try { res.json({ ok: true, person: await setPersonEmail(req.params.id, req.body.email) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/manager/payroll-email', requireManager, async (req, res) => {
+    try { res.json({ ok: true, ...(await processPayroll(Number(req.body.personId), req.body.from, req.body.to)) }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
   router.post('/api/manager/people/:id/w9', requireManager, async (req, res) => {
