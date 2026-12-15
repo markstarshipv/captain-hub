@@ -384,6 +384,23 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       )`);
+      // Employee page (added 2026-12-15 at Mark's direction): each crew
+      // member gets a to-do list, a checklist, and a free-text notes
+      // block, so that material lives on its own page instead of
+      // cluttering the time clock page.
+      await pool.query(`CREATE TABLE IF NOT EXISTS tc_tasks (
+        id SERIAL PRIMARY KEY,
+        person_id INTEGER NOT NULL REFERENCES tc_people(id),
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        done BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS tc_notes (
+        person_id INTEGER PRIMARY KEY REFERENCES tc_people(id),
+        notes TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
       // Seed people are reconciled on every boot, not just into an
       // empty table: anyone named in seeds/timeclock.json who is not
       // on the list yet is added (no PIN, no rate; the manager sets
@@ -417,6 +434,9 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         ndaYear: p.ndaYear === undefined || p.ndaYear === null || p.ndaYear === '' ? null : Number(p.ndaYear),
       }));
       data.entries = (data.entries || []).map(e => ({ ...e, inLoc: e.inLoc || null, outLoc: e.outLoc || null }));
+      data.tasks = (data.tasks || []).map(t => ({ id: t.id, personId: t.personId, kind: t.kind, text: t.text, done: !!t.done }));
+      data.notes = data.notes || {};
+      data.nextTaskId = data.nextTaskId || (data.tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1);
       data.nextPersonId = data.nextPersonId || (data.people.reduce((m, p) => Math.max(m, p.id), 0) + 1);
       // Same seed reconcile as the Postgres path: add any seed person
       // who is missing (no PIN, no rate; the manager sets those).
@@ -690,6 +710,92 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     return managerPerson({ ...person, payRate: rate });
   }
 
+  // ---------------- employee page: tasks and notes ----------------
+  async function listTasks(personId) {
+    if (store.mode === 'pg') {
+      const { rows } = await store.pool.query(
+        'SELECT id, person_id, kind, text, done FROM tc_tasks WHERE person_id=$1 ORDER BY id', [personId]);
+      return rows.map(r => ({ id: r.id, personId: r.person_id, kind: r.kind, text: r.text, done: !!r.done }));
+    }
+    return store.data.tasks.filter(t => t.personId === personId).sort((a, b) => a.id - b.id);
+  }
+  async function addTask(personId, kind, textRaw) {
+    const person = await findPersonById(personId);
+    if (!person) throw new Error('Pick an employee first.');
+    if (kind !== 'todo' && kind !== 'check') throw new Error('Unknown list.');
+    const text = String(textRaw || '').trim().slice(0, 300);
+    if (!text) throw new Error('Type the item first.');
+    if (store.mode === 'pg') {
+      const { rows } = await store.pool.query(
+        'INSERT INTO tc_tasks (person_id, kind, text) VALUES ($1,$2,$3) RETURNING id, person_id, kind, text, done',
+        [person.id, kind, text]);
+      const r = rows[0];
+      return { id: r.id, personId: r.person_id, kind: r.kind, text: r.text, done: !!r.done };
+    }
+    const task = { id: store.data.nextTaskId++, personId: person.id, kind, text, done: false };
+    store.data.tasks.push(task);
+    saveFile();
+    return task;
+  }
+  async function setTaskDone(personId, taskId, doneRaw) {
+    const done = !!doneRaw;
+    if (store.mode === 'pg') {
+      const { rows } = await store.pool.query(
+        'UPDATE tc_tasks SET done=$1 WHERE id=$2 AND person_id=$3 RETURNING id, person_id, kind, text, done',
+        [done, taskId, personId]);
+      if (!rows.length) throw new Error('That item is no longer there.');
+      const r = rows[0];
+      return { id: r.id, personId: r.person_id, kind: r.kind, text: r.text, done: !!r.done };
+    }
+    const t = store.data.tasks.find(x => x.id === Number(taskId) && x.personId === Number(personId));
+    if (!t) throw new Error('That item is no longer there.');
+    t.done = done;
+    saveFile();
+    return t;
+  }
+  async function deleteTask(personId, taskId) {
+    if (store.mode === 'pg') {
+      await store.pool.query('DELETE FROM tc_tasks WHERE id=$1 AND person_id=$2', [taskId, personId]);
+    } else {
+      store.data.tasks = store.data.tasks.filter(x => !(x.id === Number(taskId) && x.personId === Number(personId)));
+      saveFile();
+    }
+    return { id: Number(taskId) };
+  }
+  async function getNotes(personId) {
+    if (store.mode === 'pg') {
+      const { rows } = await store.pool.query('SELECT notes FROM tc_notes WHERE person_id=$1', [personId]);
+      return rows.length ? rows[0].notes : '';
+    }
+    return store.data.notes[String(personId)] || '';
+  }
+  async function setNotes(personId, notesRaw) {
+    const person = await findPersonById(personId);
+    if (!person) throw new Error('Pick an employee first.');
+    const notes = String(notesRaw || '').slice(0, 5000);
+    if (store.mode === 'pg') {
+      await store.pool.query(
+        `INSERT INTO tc_notes (person_id, notes, updated_at) VALUES ($1,$2,now())
+         ON CONFLICT (person_id) DO UPDATE SET notes=EXCLUDED.notes, updated_at=now()`,
+        [person.id, notes]);
+    } else {
+      store.data.notes[String(person.id)] = notes;
+      saveFile();
+    }
+    return { notes };
+  }
+  async function employeePage(personId) {
+    const person = await findPersonById(personId);
+    if (!person) throw new Error('Pick an employee first.');
+    const tasks = await listTasks(person.id);
+    return {
+      person: publicPerson(person),
+      todos: tasks.filter(t => t.kind === 'todo'),
+      checklist: tasks.filter(t => t.kind === 'check'),
+      notes: await getNotes(person.id),
+    };
+  }
+
   // W-9 on file marker: only the year the signed form was received is
   // kept here. A blank value clears the marker.
   async function setPersonW9(id, yearRaw) {
@@ -862,6 +968,28 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     catch (e) { res.status(400).json({ error: e.message }); }
   });
   router.get('/api/report', async (req, res) => res.json(await buildReport(req.query.from, req.query.to, managerUnlocked(req))));
+
+  // ---------------- api: employee page ----------------
+  router.get('/api/employees/:id', async (req, res) => {
+    try { res.json(await employeePage(Number(req.params.id))); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/employees/:id/tasks', async (req, res) => {
+    try { res.json({ ok: true, task: await addTask(Number(req.params.id), req.body.kind, req.body.text) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/employees/:id/tasks/:taskId/done', async (req, res) => {
+    try { res.json({ ok: true, task: await setTaskDone(Number(req.params.id), Number(req.params.taskId), req.body.done) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.delete('/api/employees/:id/tasks/:taskId', async (req, res) => {
+    try { res.json({ ok: true, deleted: await deleteTask(Number(req.params.id), Number(req.params.taskId)) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.post('/api/employees/:id/notes', async (req, res) => {
+    try { res.json({ ok: true, ...(await setNotes(Number(req.params.id), req.body.notes)) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
 
   // ---------------- api: Form W-9 ----------------
   // Values are validated, filled into the official PDF in memory, and
@@ -1101,6 +1229,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
 
   // ---------------- app shell ----------------
   router.get('/report', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'report.html')));
+  router.get('/employees', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'employees.html')));
   router.get('/manager', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'manager.html')));
   router.get('/w9', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'w9.html')));
   router.get('/nda', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'nda.html')));

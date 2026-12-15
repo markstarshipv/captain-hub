@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Starship V Employees</title>
+<style>
+  :root{--navy:#0d2137;--navy2:#12314f;--gold:#f5b301;--red:#d64545;--green:#2e9e62;--ink:#14232f;--mut:#5c6b78;--line:#dde4ea;--bg:#f4f6f8}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--navy);color:#fff;padding:14px 16px 14px;position:sticky;top:0;z-index:30}
+  header h1{font-size:19px;margin:0 0 2px} header .sub{font-size:12px;color:#b9cbdd}
+  .logout{float:right;color:#b9cbdd;font-size:12px}
+  .pill{display:inline-block;margin-right:12px;background:linear-gradient(160deg,#0b2239,#12365a);color:#fff;padding:8px 16px;border:1px solid #c9a227;border-radius:999px;text-decoration:none;font-weight:600;letter-spacing:1.5px;font-size:13px}
+  .pill span{color:#c9a227;font-size:14px}
+  main{padding:14px 16px 90px;max-width:640px;margin:0 auto}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+  h3{color:var(--navy);margin:0 0 8px;font-size:16px}
+  label{display:block;font-size:13px;color:var(--mut);margin-bottom:6px;font-weight:600}
+  select,input[type=text],textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:#fff;color:var(--ink)}
+  textarea{min-height:130px;line-height:1.45;resize:vertical}
+  .btn{display:inline-block;border:0;border-radius:8px;padding:10px 14px;font-weight:700;font-size:14px;cursor:pointer;background:var(--navy);color:#fff;text-decoration:none}
+  .btn.alt{background:#e8edf1;color:var(--ink)} .btn.gold{background:var(--gold);color:var(--ink)}
+  .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .addrow{display:flex;gap:8px;margin-top:4px}
+  .addrow input{flex:1}
+  .addrow button{flex:0 0 auto}
+  .msg{margin-top:10px;font-size:14.5px;font-weight:600;min-height:18px}
+  .msg.ok{color:#1d6b41} .msg.err{color:#a12b2b}
+  ul.tasks{list-style:none;margin:6px 0 0;padding:0}
+  ul.tasks li{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-bottom:1px solid #eef2f5;font-size:15px;line-height:1.4}
+  ul.tasks li:last-child{border-bottom:0}
+  ul.tasks input[type=checkbox]{width:22px;height:22px;margin:1px 0 0;flex:0 0 auto;accent-color:var(--navy)}
+  ul.tasks .txt{flex:1}
+  ul.tasks li.done .txt{color:var(--mut);text-decoration:line-through}
+  ul.tasks .del{border:0;background:none;color:var(--red);font-size:18px;line-height:1;cursor:pointer;padding:2px 4px;flex:0 0 auto}
+  .empty{color:var(--mut);font-size:14.5px;padding:6px 0}
+  .checklist h4{color:var(--navy);margin:16px 0 4px;font-size:15px}
+  .dayband{background:var(--navy);color:#fff;font-weight:800;font-size:15px;border-radius:8px;padding:8px 12px;margin:18px 0 2px}
+  ul.check{list-style:none;margin:0;padding:0}
+  ul.check li{position:relative;padding:6px 0 6px 30px;font-size:14.5px;line-height:1.45;border-bottom:1px solid #eef2f5}
+  ul.check li:last-child{border-bottom:0}
+  ul.check li::before{content:"\2610";position:absolute;left:2px;top:5px;font-size:18px;color:var(--navy)}
+</style>
+</head>
+<body>
+<header>
+  <a class="logout" href="/logout">Sign out</a> <a class="pill" href="/"><span>&#9875;</span> HOME</a><a class="pill" href="/timeclock/manager"><span>&#9875;</span> MANAGER</a>
+  <h1>Employees</h1>
+  <div class="sub">Each person's to-do list, checklist, and important information.</div>
+</header>
+<main>
+  <section class="panel">
+    <label for="personSel">Employee</label>
+    <select id="personSel"></select>
+    <div class="btnrow">
+      <a class="btn alt" href="/timeclock">Back to the clock</a>
+      <a class="btn alt" href="/timeclock/report">Hours report</a>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>To-Do List</h3>
+    <ul class="tasks" id="todoList"></ul>
+    <div class="addrow">
+      <input type="text" id="todoInput" placeholder="Add a to-do item" autocomplete="off">
+      <button class="btn gold" id="todoAdd" type="button">Add</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>Checklist</h3>
+    <ul class="tasks" id="checkList"></ul>
+    <div class="addrow">
+      <input type="text" id="checkInput" placeholder="Add a checklist item" autocomplete="off">
+      <button class="btn gold" id="checkAdd" type="button">Add</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>Important Information</h3>
+    <textarea id="notesBox" placeholder="Anything important about this employee: schedule notes, contact details, things to remember."></textarea>
+    <div class="btnrow">
+      <button class="btn gold" id="notesSave" type="button">Save</button>
+    </div>
+    <div class="msg" id="msg"></div>
+  </section>
+
+  <section class="panel checklist">
+    <h3>Steward Checklist</h3>
+    <div style="font-size:14px;color:var(--mut)">Your cleaning and restock duties. Friday is the big day: work through the boat from the flybridge down, then the apartment.</div>
+    <h4>Every month or so (about every 4 to 6 weeks)</h4>
+    <ul class="check">
+      <li>Move the seat cushions and wash under them (hair and dirt collect under there)</li>
+    </ul>
+    <div class="dayband">Friday</div>
+    <h4>Exterior</h4>
+    <ul class="check">
+      <li>Wash the boat with Boat Wash (pink bottle), the general boat wash. Start at the flybridge and work your way down: gravity helps, and the soap running down the sides works on the lower decks as you go</li>
+      <li>Non-skid floors: use the non-skid cleaner</li>
+      <li>Seats and cushions: use the mildew cleaner and a hand brush</li>
+      <li>Do NOT remove the cover on the flybridge helm to wash. There are electronics there and they must not get wet</li>
+    </ul>
+    <h4>Tanks and ice</h4>
+    <ul class="check">
+      <li>Check the fresh water tank level and fill to the level the captain calls for, typically half or 3/4 tank</li>
+      <li>Check the black water holding tank and empty as needed</li>
+      <li>Flybridge icemaker: remove the ice, refill the trays in the freezer in the galley</li>
+      <li>Check the galley refrigerator and freezer</li>
+    </ul>
+    <h4>Staterooms</h4>
+    <ul class="check">
+      <li>Straighten all beds, make them look as nice as possible, watch wrinkles and pillow placement</li>
+      <li>Dust the staterooms</li>
+      <li>Sweep the floors into the corners and edges with the broom, before vacuuming</li>
+      <li>Vacuum all floors</li>
+      <li>Mop with the Swiffer if needed, and at least once every other week</li>
+      <li>Clean the bathrooms: wipe out the shower, clean the toilets and put a Lysol blue dot in each toilet, wipe out the sinks, clean the mirrors and all glass surfaces</li>
+    </ul>
+    <h4>Salon and galley</h4>
+    <ul class="check">
+      <li>Dust the salon and galley</li>
+      <li>Replace the tablecloth if dirty</li>
+      <li>Restock chips</li>
+      <li>Restock drinks in the refrigerator and organize them</li>
+      <li>Restock fruit and display it appropriately</li>
+      <li>Fix all cushion covers on the couches using the knife stored with the headsets</li>
+      <li>Do the boat laundry</li>
+    </ul>
+    <h4>Apartment</h4>
+    <ul class="check">
+      <li>Change the bed sheets, and wash the set you remove</li>
+      <li>Do the laundry in the basket in the master bathroom. Dress shirts do NOT go in the dryer: hang them up wet in the closet. Everything else, fold and place on the bed</li>
+      <li>Clean the bathroom (same as the boat)</li>
+      <li>Wipe dust off the furniture, and sweep and vacuum the floor</li>
+      <li>Wipe the kitchen counters down</li>
+      <li>Wash the dishes and/or load the dishwasher and start it</li>
+      <li>Restock the refrigerator with drinks and such from the pantry in the hall</li>
+      <li>Clean the window to the balcony</li>
+      <li>Clean the balcony glass (once a month)</li>
+      <li>Mop the floor with the Swiffer (once a month)</li>
+    </ul>
+    <h4>After each trip (Friday night, Saturday, and Sunday)</h4>
+    <ul class="check">
+      <li>Put the cover on the flybridge helm</li>
+    </ul>
+    <h4>After the last trip of the weekend</h4>
+    <ul class="check">
+      <li>Put all covers on the seats and tables</li>
+    </ul>
+    <h4>Saturday</h4>
+    <ul class="check">
+      <li>Allow 1 to 1.5 hours to prep the food and get the plan from the captain for the day: location and timelines</li>
+    </ul>
+  </section>
+</main>
+<script src="/timeclock/employees.js"></script>
+</body>
+</html>
