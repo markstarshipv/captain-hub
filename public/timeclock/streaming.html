@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Starship V Streaming Credentials</title>
+<style>
+  :root{--navy:#0d2137;--navy2:#12314f;--gold:#f5b301;--red:#d64545;--green:#2e9e62;--ink:#14232f;--mut:#5c6b78;--line:#dde4ea;--bg:#f4f6f8}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--navy);color:#fff;padding:14px 16px 14px;position:sticky;top:0;z-index:30}
+  header h1{font-size:19px;margin:0 0 2px} header .sub{font-size:12px;color:#b9cbdd}
+  .logout{float:right;color:#b9cbdd;font-size:12px}
+  .pill{display:inline-block;margin-right:12px;background:linear-gradient(160deg,#0b2239,#12365a);color:#fff;padding:8px 16px;border:1px solid #c9a227;border-radius:999px;text-decoration:none;font-weight:600;letter-spacing:1.5px;font-size:13px}
+  .pill span{color:#c9a227;font-size:14px}
+  main{padding:14px 16px 90px;max-width:640px;margin:0 auto}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+  h3{color:var(--navy);margin:0 0 8px;font-size:16px}
+  label{display:block;font-size:13px;color:var(--mut);margin-bottom:6px;font-weight:600}
+  input[type=text],input[type=password]{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:#fff;color:var(--ink)}
+  .fld{margin-bottom:10px}
+  .btn{display:inline-block;border:0;border-radius:8px;padding:10px 14px;font-weight:700;font-size:14px;cursor:pointer;background:var(--navy);color:#fff;text-decoration:none}
+  .btn.alt{background:#e8edf1;color:var(--ink)} .btn.gold{background:var(--gold);color:var(--ink)} .btn.red{background:var(--red);color:#fff}
+  .btn.small{padding:7px 10px;font-size:13px}
+  .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .msg{margin-top:10px;font-size:14.5px;font-weight:600;min-height:18px}
+  .msg.ok{color:#1d6b41} .msg.err{color:#a12b2b}
+  .note{font-size:13.5px;color:var(--mut);line-height:1.45}
+  .entry{border-bottom:1px solid #eef2f5;padding:12px 0}
+  .entry:last-child{border-bottom:0}
+  .entry .svc{font-size:16.5px;font-weight:800;color:var(--navy)}
+  .entry .row{font-size:14.5px;margin-top:3px;word-break:break-all}
+  .entry .row .k{color:var(--mut);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;margin-right:6px}
+  .entry .pw{font-family:ui-monospace,Menlo,monospace}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+  .chip{border:1px solid var(--line);background:#eef2f5;color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13.5px;font-weight:600;cursor:pointer}
+  .empty{color:var(--mut);font-size:14.5px;padding:6px 0}
+</style>
+</head>
+<body>
+<header>
+  <a class="logout" href="/logout">Sign out</a> <a class="pill" href="/"><span>&#9875;</span> HOME</a><a class="pill" href="/timeclock/manager"><span>&#9875;</span> MANAGER</a>
+  <h1>Streaming Credentials</h1>
+  <div class="sub">Manager only. Unlock with the manager PIN to see the logins.</div>
+</header>
+<main>
+  <section class="panel" id="unlockPanel" hidden>
+    <h3>Unlock manager mode</h3>
+    <div class="note">This page holds the boat's streaming logins, so it stays behind the manager PIN.</div>
+    <div class="fld" style="margin-top:12px"><label for="unlockPin">Manager PIN</label>
+    <input type="password" id="unlockPin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="Manager PIN"></div>
+    <div class="btnrow">
+      <button class="btn gold" id="unlockBtn" type="button">Unlock</button>
+      <a class="btn alt" href="/timeclock/manager">Manager page</a>
+    </div>
+    <div class="msg" id="unlockMsg"></div>
+  </section>
+
+  <div id="mgrPanel" hidden>
+    <section class="panel">
+      <h3>Saved logins</h3>
+      <div id="list"></div>
+    </section>
+    <section class="panel">
+      <h3 id="formTitle">Add a service</h3>
+      <div class="chips" id="chips"></div>
+      <div class="fld"><label for="fService">Service</label><input type="text" id="fService" placeholder="Netflix" autocomplete="off"></div>
+      <div class="fld"><label for="fUser">Username or email</label><input type="text" id="fUser" autocomplete="off"></div>
+      <div class="fld"><label for="fPass">Password</label><input type="text" id="fPass" autocomplete="off"></div>
+      <div class="fld"><label for="fNotes">Notes (optional)</label><input type="text" id="fNotes" placeholder="Profile, plan, which TV, anything useful" autocomplete="off"></div>
+      <div class="btnrow">
+        <button class="btn gold" id="saveBtn" type="button">Save</button>
+        <button class="btn alt" id="cancelBtn" type="button" hidden>Cancel edit</button>
+      </div>
+      <div class="msg" id="msg"></div>
+    </section>
+    <section class="panel">
+      <div class="btnrow" style="margin-top:0">
+        <button class="btn red" id="lockBtn" type="button">Lock manager mode</button>
+        <a class="btn alt" href="/timeclock/manager">Manager page</a>
+        <a class="btn alt" href="/timeclock/employees">Employee page</a>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="/timeclock/streaming.js"></script>
+</body>
+</html>

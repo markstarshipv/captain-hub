@@ -401,6 +401,17 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         notes TEXT NOT NULL DEFAULT '',
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
+      // Streaming service credentials (added 2026-12-15 at Mark's
+      // direction): a manager-only sub-page off the manager section.
+      // Every API route for it sits behind the manager PIN unlock.
+      await pool.query(`CREATE TABLE IF NOT EXISTS tc_streaming (
+        id SERIAL PRIMARY KEY,
+        service TEXT NOT NULL,
+        username TEXT NOT NULL DEFAULT '',
+        password TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
       // Seed people are reconciled on every boot, not just into an
       // empty table: anyone named in seeds/timeclock.json who is not
       // on the list yet is added (no PIN, no rate; the manager sets
@@ -437,6 +448,8 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       data.tasks = (data.tasks || []).map(t => ({ id: t.id, personId: t.personId, kind: t.kind, text: t.text, done: !!t.done }));
       data.notes = data.notes || {};
       data.nextTaskId = data.nextTaskId || (data.tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1);
+      data.streaming = (data.streaming || []).map(x => ({ id: x.id, service: x.service, username: x.username || '', password: x.password || '', notes: x.notes || '' }));
+      data.nextStreamingId = data.nextStreamingId || (data.streaming.reduce((m, x) => Math.max(m, x.id), 0) + 1);
       data.nextPersonId = data.nextPersonId || (data.people.reduce((m, p) => Math.max(m, p.id), 0) + 1);
       // Same seed reconcile as the Postgres path: add any seed person
       // who is missing (no PIN, no rate; the manager sets those).
@@ -796,6 +809,65 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     };
   }
 
+  // ---------------- streaming credentials (manager only) ----------------
+  function rowToStreaming(r) {
+    return { id: r.id, service: r.service, username: r.username || '', password: r.password || '', notes: r.notes || '' };
+  }
+  async function listStreaming() {
+    if (store.mode === 'pg') {
+      const { rows } = await store.pool.query('SELECT * FROM tc_streaming ORDER BY service, id');
+      return rows.map(rowToStreaming);
+    }
+    return [...store.data.streaming].sort((a, b) => a.service.localeCompare(b.service) || a.id - b.id);
+  }
+  function cleanStreaming(body) {
+    const service = String((body && body.service) || '').trim().slice(0, 80);
+    if (!service) throw new Error('Name the service first.');
+    return {
+      service,
+      username: String((body && body.username) || '').trim().slice(0, 200),
+      password: String((body && body.password) || '').slice(0, 200),
+      notes: String((body && body.notes) || '').trim().slice(0, 500),
+    };
+  }
+  async function addStreaming(body) {
+    const v = cleanStreaming(body);
+    if (store.mode === 'pg') {
+      const { rows } = await store.pool.query(
+        'INSERT INTO tc_streaming (service, username, password, notes) VALUES ($1,$2,$3,$4) RETURNING *',
+        [v.service, v.username, v.password, v.notes]);
+      return rowToStreaming(rows[0]);
+    }
+    const item = { id: store.data.nextStreamingId++, ...v };
+    store.data.streaming.push(item);
+    saveFile();
+    return item;
+  }
+  async function updateStreaming(id, body) {
+    const v = cleanStreaming(body);
+    if (store.mode === 'pg') {
+      const { rows } = await store.pool.query(
+        'UPDATE tc_streaming SET service=$1, username=$2, password=$3, notes=$4, updated_at=now() WHERE id=$5 RETURNING *',
+        [v.service, v.username, v.password, v.notes, id]);
+      if (!rows.length) throw new Error('That entry is no longer there.');
+      return rowToStreaming(rows[0]);
+    }
+    const item = store.data.streaming.find(x => x.id === Number(id));
+    if (!item) throw new Error('That entry is no longer there.');
+    Object.assign(item, v);
+    saveFile();
+    return item;
+  }
+  async function deleteStreaming(id) {
+    if (store.mode === 'pg') {
+      await store.pool.query('DELETE FROM tc_streaming WHERE id=$1', [id]);
+    } else {
+      store.data.streaming = store.data.streaming.filter(x => x.id !== Number(id));
+      saveFile();
+    }
+    return { id: Number(id) };
+  }
+
   // W-9 on file marker: only the year the signed form was received is
   // kept here. A blank value clears the marker.
   async function setPersonW9(id, yearRaw) {
@@ -988,6 +1060,23 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   });
   router.post('/api/employees/:id/notes', async (req, res) => {
     try { res.json({ ok: true, ...(await setNotes(Number(req.params.id), req.body.notes)) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // ---------------- api: streaming credentials (manager only) ----------------
+  router.get('/api/manager/streaming', requireManager, async (req, res) => {
+    res.json({ items: await listStreaming() });
+  });
+  router.post('/api/manager/streaming', requireManager, async (req, res) => {
+    try { res.json({ ok: true, item: await addStreaming(req.body) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.put('/api/manager/streaming/:id', requireManager, async (req, res) => {
+    try { res.json({ ok: true, item: await updateStreaming(Number(req.params.id), req.body) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  router.delete('/api/manager/streaming/:id', requireManager, async (req, res) => {
+    try { res.json({ ok: true, deleted: await deleteStreaming(Number(req.params.id)) }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
 
@@ -1230,6 +1319,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   // ---------------- app shell ----------------
   router.get('/report', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'report.html')));
   router.get('/employees', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'employees.html')));
+  router.get('/streaming', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'streaming.html')));
   router.get('/manager', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'manager.html')));
   router.get('/w9', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'w9.html')));
   router.get('/nda', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'nda.html')));
