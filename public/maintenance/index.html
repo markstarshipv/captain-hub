@@ -10,7 +10,10 @@
   header{background:var(--navy);color:#fff;padding:14px 16px 12px;position:sticky;top:0;z-index:30}
   header h1{font-size:19px;margin:0 0 2px} header .sub{font-size:12px;color:#b9cbdd}
   .tiles{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
-  .tile{flex:1;min-width:90px;background:var(--navy2);border-radius:12px;padding:10px 12px;color:#fff}
+  .tile{flex:1;min-width:90px;background:var(--navy2);border-radius:12px;padding:10px 12px;color:#fff;cursor:pointer;border:0;text-align:left;font-family:inherit}
+  .tile:active{filter:brightness(1.25)}
+  .tile .l::after{content:" \203A";color:#f5b301;font-weight:800}
+  #viewBoard{scroll-margin-top:190px}
   .tile .n{font-size:22px;font-weight:800;line-height:1.1} .tile .l{font-size:11px;color:#b9cbdd;text-transform:uppercase;letter-spacing:.04em}
   .tile.bad{background:#7a2121} .tile.warn{background:#6b5410}
   nav.tabs{display:flex;gap:8px;padding:10px 16px 0}
@@ -66,10 +69,10 @@
   <h1>Starship V Maintenance Tracker</h1>
   <div class="sub">Due board, service log, and engine hours. Every entry needs a Performed By and is stamped automatically.</div>
   <div class="tiles">
-    <div class="tile bad"><div class="n" id="tileOverdue">0</div><div class="l">Overdue</div></div>
-    <div class="tile warn"><div class="n" id="tileDueSoon">0</div><div class="l">Due soon</div></div>
-    <div class="tile"><div class="n" id="tilePumps">0 of 5</div><div class="l">Pump check</div></div>
-    <div class="tile"><div class="n" id="tileTotal">0</div><div class="l">Items tracked</div></div>
+    <button class="tile bad" id="tileBoxOverdue" type="button"><div class="n" id="tileOverdue">0</div><div class="l">Overdue</div></button>
+    <button class="tile warn" id="tileBoxDueSoon" type="button"><div class="n" id="tileDueSoon">0</div><div class="l">Due soon</div></button>
+    <button class="tile" id="tileBoxPumps" type="button"><div class="n" id="tilePumps">0 of 5</div><div class="l">Pump check</div></button>
+    <button class="tile" id="tileBoxTotal" type="button"><div class="n" id="tileTotal">0</div><div class="l">Items tracked</div></button>
   </div>
 </header>
 <nav class="tabs">

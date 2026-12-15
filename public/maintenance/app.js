@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let items = [], counts = null, pumps = null, hours = {}, meters = [], pumpNames = [];
-let activeCat = null, attentionOnly = false;
+let activeCat = null, attentionOnly = false, statusFilter = null;
 let stagedPhotos = [], photoTargetLogId = null, histItem = null;
 
 function escapeHtml(s) {
@@ -62,7 +62,11 @@ function renderPills() {
   b.onclick = () => { attentionOnly = !attentionOnly; renderPills(); renderCards(); };
   pills.appendChild(b);
   const banner = $('catBanner');
-  if (activeCat) { banner.classList.add('show'); $('catBannerText').textContent = 'Showing only: ' + activeCat; }
+  const filterLabel = { overdue: 'Overdue', due_soon: 'Due soon', pumps: 'Bilge and sump pumps' }[statusFilter];
+  if (activeCat || statusFilter) {
+    banner.classList.add('show');
+    $('catBannerText').textContent = 'Showing only: ' + [activeCat, filterLabel].filter(Boolean).join(' · ');
+  }
   else banner.classList.remove('show');
 }
 function visibleItems() {
@@ -72,6 +76,9 @@ function visibleItems() {
     if (it.archived && !showArch) return false;
     if (!it.archived && activeCat && it.category !== activeCat) return false;
     if (attentionOnly && it.status !== 'overdue' && it.status !== 'due_soon') return false;
+    if (statusFilter === 'overdue' && it.status !== 'overdue') return false;
+    if (statusFilter === 'due_soon' && it.status !== 'due_soon') return false;
+    if (statusFilter === 'pumps' && !pumpNames.includes(it.name)) return false;
     if (q && !it.name.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -140,7 +147,22 @@ function showTab(which) {
 $('tabBoard').onclick = () => showTab('board');
 $('tabHours').onclick = () => showTab('hours');
 $('tabReport').onclick = () => showTab('report');
-$('showAll').onclick = () => { activeCat = null; renderPills(); renderCards(); };
+$('showAll').onclick = () => { activeCat = null; statusFilter = null; renderPills(); renderCards(); };
+// The four tiles at the top are shortcuts: each one jumps straight to
+// its section of the due board, filtered to just those items, so they
+// can be entered right away.
+function jumpToTiles(filter) {
+  statusFilter = filter;
+  activeCat = null;
+  attentionOnly = false;
+  showTab('board');
+  renderPills(); renderCards();
+  $('viewBoard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('tileBoxOverdue').onclick = () => jumpToTiles('overdue');
+$('tileBoxDueSoon').onclick = () => jumpToTiles('due_soon');
+$('tileBoxPumps').onclick = () => jumpToTiles('pumps');
+$('tileBoxTotal').onclick = () => jumpToTiles(null);
 $('search').oninput = renderCards;
 $('showArchived').onchange = renderCards;
 // ---- entry photos ----
