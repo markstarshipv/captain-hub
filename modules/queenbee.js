@@ -1,0 +1,121 @@
+// Queen Bee dashboard mirror module for the Captain Spurling hub.
+// The Raspberry Pi 5 aboard Queen Bee (Hilton Head) collects battery data
+// from the Cerbo GX, GPS/depth from NMEA, cabin temperatures and the tide,
+// and pushes a small JSON snapshot to POST /queenbee/api/update every few
+// minutes over HTTPS. The push answers to a token (the dedicated
+// QUEENBEE_PUSH_TOKEN env var when set, otherwise the hub REPORT_TOKEN),
+// never to a sign-in cookie, because the Pi has no browser session.
+// Snapshots are stored (Postgres table qb_snapshots, or a JSON file in
+// local mode) and the newest one is shown on the sign-in-protected page at
+// /queenbee, so Mark can check on the boat from anywhere. History is kept
+// for 7 days so a gap in pushes is visible, then pruned.
+'use strict';
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+
+const KEEP_DAYS = 7;
+const MAX_FILE_ROWS = 2500; // ~7 days at a 4-minute cadence, plus slack
+const MAX_PAYLOAD_BYTES = 64 * 1024;
+
+function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
+  const router = express.Router();
+  const pushToken = process.env.QUEENBEE_PUSH_TOKEN || reportToken || '';
+  let fileRows = null;
+
+  async function init() {
+    if (pool) {
+      await pool.query(`CREATE TABLE IF NOT EXISTS qb_snapshots (
+        id SERIAL PRIMARY KEY,
+        received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        payload JSONB NOT NULL
+      )`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS qb_snapshots_received_idx
+        ON qb_snapshots (received_at DESC)`);
+    } else {
+      try { fileRows = JSON.parse(fs.readFileSync(dataFile, 'utf8')); }
+      catch { fileRows = []; }
+      if (!Array.isArray(fileRows)) fileRows = [];
+    }
+  }
+  const ready = init();
+
+  function saveFile() { fs.writeFileSync(dataFile, JSON.stringify(fileRows, null, 2)); }
+
+  async function store(payload) {
+    const receivedAt = new Date().toISOString();
+    if (pool) {
+      await pool.query('INSERT INTO qb_snapshots (payload) VALUES ($1)', [JSON.stringify(payload)]);
+      await pool.query(`DELETE FROM qb_snapshots WHERE received_at < now() - interval '${KEEP_DAYS} days'`);
+    } else {
+      fileRows.push({ received_at: receivedAt, payload });
+      if (fileRows.length > MAX_FILE_ROWS) fileRows = fileRows.slice(-MAX_FILE_ROWS);
+      saveFile();
+    }
+    return receivedAt;
+  }
+
+  async function latest() {
+    if (pool) {
+      const { rows } = await pool.query(
+        'SELECT received_at, payload FROM qb_snapshots ORDER BY id DESC LIMIT 1'
+      );
+      if (!rows.length) return null;
+      return { receivedAt: new Date(rows[0].received_at).toISOString(), snapshot: rows[0].payload };
+    }
+    if (!fileRows.length) return null;
+    const last = fileRows[fileRows.length - 1];
+    return { receivedAt: last.received_at, snapshot: last.payload };
+  }
+
+  function tokenOk(req) {
+    if (!pushToken) return false;
+    const auth = String(req.headers.authorization || '');
+    if (auth.startsWith('Bearer ') && auth.slice(7) === pushToken) return true;
+    return req.query.token === pushToken;
+  }
+
+  // ---- push endpoint: token only, registered before the hub sign-in ----
+  router.post('/api/update', async (req, res) => {
+    if (!tokenOk(req)) return res.status(403).json({ error: 'Forbidden' });
+    const payload = req.body;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return res.status(400).json({ error: 'Body must be a JSON object' });
+    }
+    if (JSON.stringify(payload).length > MAX_PAYLOAD_BYTES) {
+      return res.status(413).json({ error: 'Snapshot too large' });
+    }
+    try {
+      await ready;
+      const receivedAt = await store(payload);
+      res.json({ ok: true, receivedAt });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ---- everything below needs the hub sign-in ----
+  router.use(requireAuth);
+
+  router.get('/api/latest.json', async (req, res) => {
+    try {
+      await ready;
+      const row = await latest();
+      if (!row) return res.json({ receivedAt: null, ageSeconds: null, snapshot: null });
+      res.json({
+        receivedAt: row.receivedAt,
+        ageSeconds: Math.max(0, Math.round((Date.now() - new Date(row.receivedAt).getTime()) / 1000)),
+        snapshot: row.snapshot,
+      });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
+  router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
+
+  return { router };
+}
+
+module.exports = { createQueenBee };

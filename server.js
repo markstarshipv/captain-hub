@@ -27,6 +27,7 @@ const { createAttention } = require('./modules/attention');
 const { createTides } = require('./modules/tides');
 const { createInquiries } = require('./modules/inquiries');
 const { createTimeClock } = require('./modules/timeclock');
+const { createQueenBee } = require('./modules/queenbee');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -242,6 +243,11 @@ const inquiries = createInquiries({
   dataFile: path.join(dataDir, 'inquiries.json'),
   reportToken: REPORT_TOKEN,
 });
+// Queen Bee remote view: the Pi 5 aboard Queen Bee pushes a JSON snapshot
+// of battery, temperatures, GPS/depth and tide to /queenbee/api/update
+// every few minutes (token-authenticated, see modules/queenbee.js); the
+// page itself sits behind the hub sign-in like the other programs.
+const queenbee = createQueenBee(deps('queenbee'));
 
 app.use('/inventory', inventory.router);
 app.use('/cash', cash.router);
@@ -252,6 +258,7 @@ app.use('/fuelling', fuelling.router);
 app.use('/friday', friday.router);
 app.use('/before-we-leave', attention.router);
 app.use('/timeclock', timeclock.router);
+app.use('/queenbee', queenbee.router);
 app.use('/tides', tides.router);
 app.use('/', inquiries.router);
 

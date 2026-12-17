@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Queen Bee - captain.spurling.net</title>
+<style>
+  :root{
+    --bg:#081420; --panel:#0d2133; --panel2:#0a1a29; --border:#1c3d57;
+    --text:#e9f2f6; --muted:#7fa3b5; --cyan:#38c6da; --green:#3ddc84;
+    --amber:#f0a832; --red:#ff6b5e;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--bg); color:var(--text);
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh; padding:14px;}
+  .wrap{max-width:1060px; margin:0 auto;}
+  header{display:flex; align-items:center; gap:12px; padding:6px 2px 4px;}
+  .bee{width:40px; height:40px; flex:0 0 40px; border:2px solid var(--amber);
+    border-radius:9px; display:flex; align-items:center; justify-content:center;
+    font-size:21px; background:#12293d;}
+  .title h1{font-size:21px; letter-spacing:2.5px; font-weight:800;}
+  .title p{font-size:10px; letter-spacing:2.5px; color:var(--muted); margin-top:2px;}
+  .spacer{flex:1;}
+  .home{color:var(--muted); font-size:12px; letter-spacing:1.5px; text-decoration:none; font-weight:700;}
+  .updated{font-size:12px; color:var(--muted); letter-spacing:1px; margin:6px 2px 14px;}
+  .updated b{color:var(--green);}
+  .updated.stale b{color:var(--amber);}
+  .banner{display:none; border:1px solid #6b5518; background:#241c08; color:var(--amber);
+    border-radius:10px; padding:12px 16px; font-size:13.5px; margin-bottom:14px; line-height:1.5;}
+  .banner.show{display:block;}
+  .grid{display:grid; gap:12px; grid-template-columns:repeat(3,1fr);}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:14px; padding:16px;}
+  .card h3{font-size:10.5px; letter-spacing:2px; color:var(--muted); font-weight:700; margin-bottom:6px;}
+  .big{font-size:40px; font-weight:800;}
+  .unit{font-size:19px; color:var(--muted); font-weight:600;}
+  .sub{font-size:12.5px; color:var(--muted); margin-top:5px; line-height:1.55;}
+  .sub b{color:var(--text); font-weight:600;}
+  .ok{color:var(--green); font-weight:700; letter-spacing:1px; font-size:12px;}
+  .gauge{display:block; margin:2px auto 0;}
+  .gauge-val{text-align:center; font-size:27px; font-weight:800; margin-top:-16px;}
+  .gauge-lab{text-align:center; font-size:10.5px; letter-spacing:2px; color:var(--muted); margin-top:2px;}
+  .temps{display:grid; gap:12px; grid-template-columns:repeat(3,1fr); margin-top:12px;}
+  .temp{display:flex; align-items:center; gap:11px; padding:13px 16px;}
+  .temp .lab{font-size:10px; letter-spacing:2px; color:var(--muted); font-weight:700;}
+  .temp .val{font-size:23px; font-weight:800;}
+  .temp .rh{margin-left:auto; font-size:11.5px; color:var(--muted);}
+  .wide{grid-column:1 / -1;}
+  .tide-head{display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; margin-top:8px;}
+  .tide-head .h{font-size:22px; font-weight:800;}
+  .tide-head .dir{color:var(--cyan); font-weight:700;}
+  .tide-head .next{margin-left:auto; color:var(--amber); font-size:13px; font-weight:700;}
+  .posline{font-size:13px; color:var(--muted); margin-top:8px; line-height:1.6;}
+  .posline b{color:var(--text);}
+  .foot-note{font-size:10px; letter-spacing:1.5px; color:var(--muted); margin-top:6px;}
+  @media (max-width:900px){ .grid{grid-template-columns:repeat(2,1fr);} }
+  @media (max-width:560px){
+    body{padding:10px;}
+    .grid{grid-template-columns:1fr 1fr;}
+    .temps{grid-template-columns:1fr;}
+    .big{font-size:32px;}
+    .title h1{font-size:17px;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="bee">&#128029;</div>
+    <div class="title">
+      <h1>QUEEN BEE</h1>
+      <p>REMOTE VIEW &middot; PUSHED FROM THE BOAT</p>
+    </div>
+    <div class="spacer"></div>
+    <a class="home" href="/">HOME</a>
+  </header>
+
+  <div class="updated" id="updatedLine">Waiting for the first update from the boat&hellip;</div>
+  <div class="banner" id="staleBanner">No update has arrived in over 15 minutes. The Pi may be offline, the boat network may be down, or the boat may be away from the marina connection. The readings below are the last ones received.</div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>HOUSE CURRENT</h3>
+      <svg class="gauge" id="gaugeAmps" width="170" height="118"></svg>
+      <div class="gauge-val" id="ampsVal">&ndash;</div>
+      <div class="gauge-lab" id="ampsState">&nbsp;</div>
+    </div>
+    <div class="card">
+      <h3>HOUSE VOLTAGE</h3>
+      <svg class="gauge" id="gaugeVolts" width="170" height="118"></svg>
+      <div class="gauge-val" id="voltsVal">&ndash;</div>
+      <div class="gauge-lab">HOUSE BANK</div>
+    </div>
+    <div class="card">
+      <h3>BATTERY STATUS</h3>
+      <div class="big"><span id="socVal">&ndash;</span><span class="unit">%</span></div>
+      <div class="ok" style="margin-top:2px">EST. STATE OF CHARGE</div>
+      <div class="sub">
+        <b>IP22</b> <span id="chargerVal">&ndash;</span><br>
+        Starter <span id="starterVal">&ndash;</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="temps">
+    <div class="card temp"><div><div class="lab">ENGINE ROOM</div><div class="val" id="tEngine">&ndash;</div></div></div>
+    <div class="card temp"><div><div class="lab">SALON</div><div class="val" id="tSalon">&ndash;</div></div>
+      <div class="rh" id="rhSalon"></div></div>
+    <div class="card temp"><div><div class="lab">STATEROOM</div><div class="val" id="tState">&ndash;</div></div></div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">TIDE / <span id="tideStation">BROAD CREEK</span></h3>
+      <div class="tide-head">
+        <span class="h"><span id="tideHeight">&ndash;</span> <span class="dir" id="tideDir"></span></span>
+        <span class="next" id="tideNext"></span>
+      </div>
+      <div class="posline" id="posLine"></div>
+      <div class="foot-note">AS REPORTED BY THE PI ABOARD &middot; NOAA PREDICTION</div>
+    </div>
+  </div>
+</div>
+
+<script>
+function polar(cx, cy, r, deg){
+  const rad = (deg - 90) * Math.PI / 180;
+  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+}
+function arcPath(cx, cy, r, fromDeg, toDeg){
+  const [sx, sy] = polar(cx, cy, r, fromDeg);
+  const [ex, ey] = polar(cx, cy, r, toDeg);
+  return `M ${sx} ${sy} A ${r} ${r} 0 ${(toDeg - fromDeg) > 180 ? 1 : 0} 1 ${ex} ${ey}`;
+}
+function drawGauge(svg, value, min, max, color){
+  const cx = 85, cy = 82, r = 62, start = -120, sweep = 240;
+  let fg = `<path d="${arcPath(cx, cy, r, start, start + sweep)}" fill="none" stroke="#1c3d57" stroke-width="7" stroke-linecap="round"/>`;
+  if (typeof value === 'number' && isFinite(value)){
+    const frac = Math.max(0, Math.min(1, (value - min) / (max - min)));
+    const ang = start + frac * sweep;
+    const [nx, ny] = polar(cx, cy, r - 14, ang);
+    fg += `<path d="${arcPath(cx, cy, r, start, Math.max(start + 1, ang))}" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round"/>` +
+          `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#e9f2f6" stroke-width="3" stroke-linecap="round"/>` +
+          `<circle cx="${cx}" cy="${cy}" r="5" fill="#e9f2f6"/>`;
+  }
+  svg.innerHTML = fg;
+}
+function num(v, dp){
+  return (typeof v === 'number' && isFinite(v)) ? v.toFixed(dp) : null;
+}
+function agoText(sec){
+  if (sec == null) return null;
+  if (sec < 90) return 'just now';
+  const m = Math.round(sec / 60);
+  if (m < 60) return m + (m === 1 ? ' minute' : ' minutes') + ' ago';
+  const h = Math.floor(m / 60);
+  return h + (h === 1 ? ' hour' : ' hours') + ' ' + (m % 60) + ' min ago';
+}
+async function load(){
+  try {
+    const r = await fetch('/queenbee/api/latest.json', { credentials: 'same-origin' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    const line = document.getElementById('updatedLine');
+    const banner = document.getElementById('staleBanner');
+    if (!data.snapshot){
+      line.textContent = 'No update has been received from the boat yet.';
+      banner.classList.remove('show');
+      return;
+    }
+    const s = data.snapshot;
+    const when = new Date(data.receivedAt).toLocaleString('en-US',
+      { timeZone: 'America/New_York', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+    line.innerHTML = 'Last update <b>' + agoText(data.ageSeconds) + '</b> &middot; received ' + when;
+    const stale = data.ageSeconds > 15 * 60;
+    line.classList.toggle('stale', stale);
+    banner.classList.toggle('show', stale);
+
+    const b = s.battery || {};
+    drawGauge(document.getElementById('gaugeAmps'), b.amps, -20, 20, '#3ddc84');
+    drawGauge(document.getElementById('gaugeVolts'), b.volts, 10, 16, '#38c6da');
+    const a = num(b.amps, 1);
+    document.getElementById('ampsVal').textContent = a == null ? '–' : (b.amps >= 0 ? '+' : '') + a + ' A';
+    document.getElementById('ampsState').textContent =
+      a == null ? '' : (b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'DISCHARGING' : 'FLOAT'));
+    document.getElementById('ampsState').style.color = b.amps > 0.3 ? '#3ddc84' : '#7fa3b5';
+    const v = num(b.volts, 2);
+    document.getElementById('voltsVal').textContent = v == null ? '–' : v + ' V';
+    document.getElementById('socVal').textContent = (typeof b.soc === 'number') ? Math.round(b.soc) : '–';
+    const ch = num(b.chargerAmps, 1);
+    document.getElementById('chargerVal').textContent = ch == null ? '–' : ch + ' A';
+    const st = num(b.starterVolts, 2);
+    document.getElementById('starterVal').textContent = st == null ? '–' : st + ' V';
+
+    const t = s.temps || {};
+    const f = x => (typeof x === 'number') ? Math.round(x) + '°F' : '–';
+    document.getElementById('tEngine').textContent = f(t.engineRoomF);
+    document.getElementById('tSalon').textContent = f(t.salonF);
+    document.getElementById('tState').textContent = f(t.stateroomF);
+    document.getElementById('rhSalon').textContent =
+      (typeof t.salonRh === 'number') ? Math.round(t.salonRh) + '% RH' : '';
+
+    const td = s.tide || {};
+    if (td.station) document.getElementById('tideStation').textContent = td.station.toUpperCase();
+    const th = num(td.heightFt, 1);
+    document.getElementById('tideHeight').textContent = th == null ? '–' : th + ' ft';
+    document.getElementById('tideDir').textContent =
+      td.direction ? (td.direction.toLowerCase().startsWith('fall') ? '↓ ' : '↑ ') + td.direction : '';
+    document.getElementById('tideNext').textContent = td.nextEvent || '';
+
+    const g = s.gps || {};
+    const bits = [];
+    if (typeof g.lat === 'number' && typeof g.lon === 'number')
+      bits.push('Position <b>' + g.lat.toFixed(4) + ', ' + g.lon.toFixed(4) + '</b>');
+    if (typeof s.depthFt === 'number') bits.push('Depth <b>' + s.depthFt.toFixed(1) + ' ft</b>');
+    if (s.network) bits.push('Network <b>' + String(s.network).toUpperCase() + '</b>');
+    document.getElementById('posLine').innerHTML = bits.join(' &middot; ');
+  } catch (e) {
+    document.getElementById('updatedLine').textContent = 'Could not load the latest update. Retrying…';
+  }
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
