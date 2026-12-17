@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Starship V Company Card Log</title>
+<style>
+  :root{--navy:#0d2137;--navy2:#12314f;--gold:#f5b301;--red:#d64545;--green:#2e9e62;--ink:#14232f;--mut:#5c6b78;--line:#dde4ea;--bg:#f4f6f8}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--navy);color:#fff;padding:14px 16px 12px;position:sticky;top:0;z-index:30}
+  header h1{font-size:19px;margin:0 0 2px} header .sub{font-size:12px;color:#b9cbdd}
+  .tiles{display:flex;gap:10px;margin-top:12px}
+  .tile{flex:1;background:var(--navy2);border-radius:12px;padding:10px 12px;color:#fff}
+  .tile .n{font-size:21px;font-weight:800;line-height:1.1} .tile .l{font-size:11px;color:#b9cbdd;text-transform:uppercase;letter-spacing:.04em}
+  main{padding:14px 16px 90px;max-width:760px;margin:0 auto}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+  .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .filters button{padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;font-weight:700;cursor:pointer;font-size:14px}
+  .filters button.on{background:var(--navy);color:#fff}
+  .card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+  .card .top{display:flex;align-items:baseline;gap:8px}
+  .card .amt{font-weight:800;font-size:16px;margin-left:auto;white-space:nowrap}
+  .card .desc{font-weight:700;font-size:15px}
+  .card .meta{font-size:12px;color:var(--mut);margin-top:2px}
+  .card .receipt{font-size:12px;margin-top:6px}
+  .card .receipt a{color:var(--navy);font-weight:700}
+  .row{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .chip{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.03em;padding:4px 8px;border-radius:999px;text-transform:uppercase}
+  .chip.unsent{background:#fff1bf;color:#7a5b00}.chip.sent{background:#dcf2e5;color:#1d6b41}
+  .chip.cardchip{background:#e8edf1;color:var(--navy)}
+  .editbtn{border:0;background:none;color:var(--mut);font-size:12px;cursor:pointer;text-decoration:underline;padding:0}
+  .btn{display:inline-block;border:0;border-radius:8px;padding:10px 14px;font-weight:700;font-size:14px;cursor:pointer;background:var(--navy);color:#fff}
+  .btn.alt{background:#e8edf1;color:var(--ink)} .btn.warn{background:var(--red);color:#fff} .btn.gold{background:var(--gold);color:var(--ink)} .btn.green{background:var(--green);color:#fff}
+  .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+  .empty{color:var(--mut);padding:16px 4px}
+  dialog{border:1px solid var(--line);border-radius:12px;width:min(94vw,430px);padding:16px}
+  dialog label{display:block;font-size:12px;color:var(--mut);margin-top:8px}
+  dialog input,dialog select{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;font-size:15px}
+  .logout{float:right;color:#b9cbdd;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <a class="logout" href="/logout">Sign out</a> <a class="logout" href="#" id="lockLink" style="margin-right:12px">Lock card log</a> <a class="logout" href="/" style="margin-right:12px;background:linear-gradient(160deg,#0b2239,#12365a);color:#fff;padding:8px 16px;border:1px solid #c9a227;border-radius:999px;text-decoration:none;font-weight:600;letter-spacing:1.5px;font-size:13px"><span style="color:#c9a227;font-size:14px">&#9875;</span> HOME</a>
+  <h1>Starship V Company Card Log</h1>
+  <div class="sub">Company card purchases only. Nothing here touches the petty cash balance.</div>
+  <div class="tiles">
+    <div class="tile"><div class="n" id="tileUnsent">$0.00</div><div class="l">Not yet sent</div></div>
+    <div class="tile"><div class="n" id="tile7615">$0.00</div><div class="l">Card 7615</div></div>
+    <div class="tile"><div class="n" id="tile1689">$0.00</div><div class="l">Card 1689</div></div>
+  </div>
+</header>
+<main>
+  <div class="filters" id="filters">
+    <button data-f="all" class="on" type="button">All</button>
+    <button data-f="unsent" type="button">Not yet sent</button>
+    <button data-f="sent" type="button">Sent in a batch</button>
+  </div>
+  <section class="panel"><div id="list"></div></section>
+  <div class="btnrow">
+    <button class="btn gold" id="addBtn" type="button">Add company card purchase</button>
+    <button class="btn" id="batchBtn" type="button">Mark unsent as sent</button>
+  </div>
+</main>
+<dialog id="entryDlg">
+  <form method="dialog" id="entryForm">
+    <h3 id="dlgTitle" style="margin:0">Add purchase</h3>
+    <input type="hidden" id="f_id">
+    <label>Date<input id="f_date" type="date" required></label>
+    <label>Vendor<input id="f_vendor" placeholder="Vendor name" required></label>
+    <label>Amount<input id="f_amount" type="number" step="0.01" min="0" inputmode="decimal" required></label>
+    <label>Card
+      <select id="f_card">
+        <option value="7615">Mastercard ending 7615</option>
+        <option value="1689">Mastercard ending 1689</option>
+      </select>
+    </label>
+    <label>Category<select id="f_category"></select></label>
+    <div class="btnrow">
+      <button class="btn" id="saveBtn" type="submit">Save</button>
+      <button class="btn alt" type="button" id="cancelBtn">Cancel</button>
+      <button class="btn warn" type="button" id="deleteBtn">Delete entry</button>
+    </div>
+  </form>
+</dialog>
+<input type="file" id="receiptFile" accept="image/*" style="display:none">
+<style>
+.sv-byline{max-width:560px;margin:14px auto 0;padding:20px 16px 30px;text-align:center;border-top:1px solid #dde4ea;color:#5b7183;font-size:13.5px;line-height:1.65;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.sv-byline .who{letter-spacing:1.6px;text-transform:uppercase;font-size:12px;color:#8496a5}
+.sv-byline .name{font-family:Georgia,"Times New Roman",serif;font-size:16.5px;letter-spacing:1px;color:#0b2239;margin-top:2px}
+.sv-byline a{color:#12365a;text-decoration:none;font-weight:600}
+</style>
+<div class="sv-byline">
+  <div class="who">Brought to you by</div>
+  <div class="name">Captain Mark Spurling</div>
+  <div><a href="tel:+18432500865">(843) 250-0865</a> &nbsp;&middot;&nbsp; <a href="mailto:mark@spurling.net">mark@spurling.net</a></div>
+</div>
+<script src="/cardlog/app.js"></script>
+</body>
+</html>

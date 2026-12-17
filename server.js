@@ -3,6 +3,7 @@
 //   /             landing page (the home screen after sign-in)
 //   /inventory    Par Inventory
 //   /cash         Petty Cash
+//   /cardlog      Company Card Log
 //   /maintenance  Maintenance Tracker
 //   /timeclock    Time Clock
 //   /tides        Tide Chart
@@ -28,6 +29,7 @@ const { createTides } = require('./modules/tides');
 const { createInquiries } = require('./modules/inquiries');
 const { createTimeClock } = require('./modules/timeclock');
 const { createQueenBee } = require('./modules/queenbee');
+const { createCardLog } = require('./modules/cardlog');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -209,6 +211,9 @@ const deps = name => ({
 const timeclock = createTimeClock(deps('timeclock'));
 const inventory = createInventory({ ...deps('inventory'), pins: timeclock.pins, gate });
 const cash = createCash({ ...deps('cash'), pins: timeclock.pins, gate });
+// Company Card Log: purchases on the company credit cards only, kept
+// fully separate from petty cash. Same manager gate pattern as cash.
+const cardlog = createCardLog({ ...deps('cardlog'), pins: timeclock.pins, gate });
 const maintenance = createMaintenance(deps('maintenance'));
 const checklist = createChecklist(deps('checklist'), {
   seed: require('./seeds/checklist.json'), tablePrefix: 'ck_', page: 'posttrip',
@@ -251,6 +256,7 @@ const queenbee = createQueenBee(deps('queenbee'));
 
 app.use('/inventory', inventory.router);
 app.use('/cash', cash.router);
+app.use('/cardlog', cardlog.router);
 app.use('/maintenance', maintenance.router);
 app.use('/posttrip', checklist.router);
 app.use('/departure', departure.router);
@@ -267,6 +273,6 @@ app.use('/', inquiries.router);
 // pages; the password is asked only when a visitor clicks into a program.
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
-Promise.all([inventory.ready, cash.ready, maintenance.ready, checklist.ready, departure.ready, fuelling.ready, friday.ready, attention.ready, timeclock.ready, tides.ready, inquiries.ready])
+Promise.all([inventory.ready, cash.ready, cardlog.ready, maintenance.ready, checklist.ready, departure.ready, fuelling.ready, friday.ready, attention.ready, timeclock.ready, tides.ready, inquiries.ready])
   .then(() => app.listen(PORT, () => console.log(`Captain Hub listening on ${PORT} (store: ${pool ? 'pg' : 'file'})`)))
   .catch(e => { console.error('Store init failed', e); process.exit(1); });
