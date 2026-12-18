@@ -59,6 +59,7 @@ function render() {
         <span class="amt">${money(e.amountCents)}</span>
       </div>
       <div class="meta">${escapeHtml(e.entryDate)} · ${escapeHtml(e.category || 'General')}</div>
+      ${e.note ? `<div class="note">${escapeHtml(e.note)}</div>` : ''}
       ${receiptLine(e)}
       <div class="row">
         <span class="chip cardchip">Card ${escapeHtml(e.cardLast4)}</span>
@@ -91,6 +92,7 @@ function openDlg(e) {
   $('f_amount').value = e ? (e.amountCents / 100).toFixed(2) : '';
   $('f_card').value = e ? e.cardLast4 : '7615';
   $('f_category').value = e ? e.category : 'General';
+  $('f_note').value = e ? (e.note || '') : '';
   $('deleteBtn').style.display = e ? '' : 'none';
   $('entryDlg').showModal();
 }
@@ -104,6 +106,7 @@ $('entryForm').addEventListener('submit', async ev => {
     amount: $('f_amount').value,
     cardLast4: $('f_card').value,
     category: $('f_category').value,
+    note: $('f_note').value.trim(),
   };
   const id = $('f_id').value;
   if (id) body.id = Number(id);

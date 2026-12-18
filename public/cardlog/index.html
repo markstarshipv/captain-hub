@@ -22,6 +22,7 @@
   .card .amt{font-weight:800;font-size:16px;margin-left:auto;white-space:nowrap}
   .card .desc{font-weight:700;font-size:15px}
   .card .meta{font-size:12px;color:var(--mut);margin-top:2px}
+  .card .note{font-size:12.5px;color:var(--mut);margin-top:3px}
   .card .receipt{font-size:12px;margin-top:6px}
   .card .receipt a{color:var(--navy);font-weight:700}
   .row{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
@@ -35,7 +36,8 @@
   .empty{color:var(--mut);padding:16px 4px}
   dialog{border:1px solid var(--line);border-radius:12px;width:min(94vw,430px);padding:16px}
   dialog label{display:block;font-size:12px;color:var(--mut);margin-top:8px}
-  dialog input,dialog select{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;font-size:15px}
+  dialog input,dialog select,dialog textarea{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;font-size:15px}
+  dialog textarea{font-family:inherit;resize:vertical}
   .logout{float:right;color:#b9cbdd;font-size:12px}
 </style>
 </head>
@@ -76,6 +78,7 @@
       </select>
     </label>
     <label>Category<select id="f_category"></select></label>
+    <label>Note<textarea id="f_note" rows="2" placeholder="Optional note"></textarea></label>
     <div class="btnrow">
       <button class="btn" id="saveBtn" type="submit">Save</button>
       <button class="btn alt" type="button" id="cancelBtn">Cancel</button>

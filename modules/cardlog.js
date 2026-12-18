@@ -74,6 +74,7 @@ function createCardLog({ pool, dataFile, requireAuth, pins, gate, sessionLevel }
         has_receipt INTEGER NOT NULL DEFAULT 0,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
+      await pool.query(`ALTER TABLE cc_entries ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''`);
       await pool.query(`CREATE TABLE IF NOT EXISTS cc_receipts (
         entry_id INTEGER PRIMARY KEY REFERENCES cc_entries(id) ON DELETE CASCADE,
         mime TEXT NOT NULL,
@@ -112,6 +113,7 @@ function createCardLog({ pool, dataFile, requireAuth, pins, gate, sessionLevel }
       amountCents: Number(r.amount_cents !== undefined ? r.amount_cents : r.amountCents),
       cardLast4: String(r.card_last4 !== undefined ? r.card_last4 : r.cardLast4),
       category: r.category || 'General',
+      note: r.note || '',
       sent: !!(r.sent !== undefined ? r.sent : r.sent),
       hasReceipt: !!(r.has_receipt !== undefined ? r.has_receipt : r.hasReceipt),
       hasReceiptBytes: !!hasBytes,
@@ -157,6 +159,7 @@ function createCardLog({ pool, dataFile, requireAuth, pins, gate, sessionLevel }
       amountCents: toCents(body.amount),
       cardLast4: card,
       category: CATEGORIES.includes(category) ? category : 'General',
+      note: (body.note === undefined || body.note === null) ? undefined : String(body.note).trim().slice(0, 500),
     };
   }
 
@@ -165,26 +168,36 @@ function createCardLog({ pool, dataFile, requireAuth, pins, gate, sessionLevel }
     if (!vals.vendor) throw new Error('Vendor is required');
     if (store.mode === 'pg') {
       if (id) {
-        await store.pool.query(
-          `UPDATE cc_entries SET entry_date=$1, vendor=$2, amount_cents=$3, card_last4=$4, category=$5 WHERE id=$6`,
-          [vals.entryDate, vals.vendor, vals.amountCents, vals.cardLast4, vals.category, id]);
+        if (vals.note === undefined) {
+          await store.pool.query(
+            `UPDATE cc_entries SET entry_date=$1, vendor=$2, amount_cents=$3, card_last4=$4, category=$5 WHERE id=$6`,
+            [vals.entryDate, vals.vendor, vals.amountCents, vals.cardLast4, vals.category, id]);
+        } else {
+          await store.pool.query(
+            `UPDATE cc_entries SET entry_date=$1, vendor=$2, amount_cents=$3, card_last4=$4, category=$5, note=$6 WHERE id=$7`,
+            [vals.entryDate, vals.vendor, vals.amountCents, vals.cardLast4, vals.category, vals.note, id]);
+        }
         return id;
       }
       const { rows } = await store.pool.query(
-        `INSERT INTO cc_entries (entry_date, vendor, amount_cents, card_last4, category)
-         VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-        [vals.entryDate, vals.vendor, vals.amountCents, vals.cardLast4, vals.category]);
+        `INSERT INTO cc_entries (entry_date, vendor, amount_cents, card_last4, category, note)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [vals.entryDate, vals.vendor, vals.amountCents, vals.cardLast4, vals.category, vals.note || '']);
       return rows[0].id;
     }
     if (id) {
       const e = store.data.entries.find(x => x.id === id);
-      if (e) Object.assign(e, vals);
+      if (e) {
+        const patch = { ...vals };
+        if (patch.note === undefined) delete patch.note;
+        Object.assign(e, patch);
+      }
       saveFile();
       return id;
     }
     const nid = store.data.nextId++;
     store.data.entries.push({
-      id: nid, ...vals, sent: false, hasReceipt: false,
+      id: nid, ...vals, note: vals.note || '', sent: false, hasReceipt: false,
       receiptMime: null, receiptData: null, createdAt: new Date().toISOString(),
     });
     saveFile();
