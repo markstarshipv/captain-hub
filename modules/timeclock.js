@@ -16,7 +16,11 @@
 // Agreement was received; only those years are stored, never the
 // forms or a tax ID. Both markers are set by hand in manager mode:
 // submitting a form on the W-9 or NDA page emails the PDF to Mark and
-// never changes the markers by itself.
+// never changes the markers by itself. A third marker of the same
+// kind records the year a signed Consent to Electronic Delivery of
+// Forms 1099 was received; the manager can set or clear it by hand
+// too, and it is also set on its own when a crew member signs on
+// the consent page under a name that is on the crew list.
 // Crew can also complete a Form W-9 on the /timeclock/w9 page: the
 // values are filled into the official IRS PDF in memory and emailed
 // to Mark (CC Shahzain), and are never stored or logged anywhere in
@@ -24,6 +28,10 @@
 // and Non-Disparagement Agreement on the /timeclock/nda page: the
 // signed agreement is built as a PDF in memory and emailed to Mark
 // (CC Shahzain), and is never stored or logged anywhere in the hub.
+// Crew can likewise consent to electronic delivery of their Forms
+// 1099 on the /timeclock/consent1099 page: the completed consent
+// form is built as a PDF in memory and emailed to Mark (CC
+// Shahzain), and is never stored or logged anywhere in the hub.
 // Clock in and out also capture the phone's location when the crew
 // member allows it; a clock action never waits on or fails over
 // location. Captured points are checked against a geofence around
@@ -404,6 +412,110 @@ async function buildNdaPdf(v) {
   return doc.save();
 }
 
+// ---- 1099 electronic delivery consent PDF ----
+// There is no template file for the Consent to Electronic Delivery of
+// Forms 1099 either, so the form is laid out from text with pdf-lib,
+// following the consent form Mark provided: the IRS Publication 1179
+// introduction, the recipient name and the checked consent box, the
+// nine disclosure points under Important Disclosure Information, the
+// payer contact email and address (points 10 and 11), and the
+// recipient signature block. The payer name is left blank on a
+// line, as on the form Mark provided. The submitted values exist
+// only in the request and in
+// the in-memory PDF that is emailed to Mark; the only thing kept is
+// the year marker on the person's crew list record.
+async function buildConsent1099Pdf(v) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const sigFont = await doc.embedFont(StandardFonts.TimesRomanItalic);
+  const W = 612;
+  const H = 792;
+  const M = 64;
+  const maxW = W - 2 * M;
+  let page = doc.addPage([W, H]);
+  let y = H - M;
+  const ensure = h => { if (y - h < M) { page = doc.addPage([W, H]); y = H - M; } };
+  const para = (text, opts = {}) => {
+    const f = opts.font || font;
+    const size = opts.size || 11;
+    const leading = opts.leading || size * 1.45;
+    const indent = opts.indent || 0;
+    for (const ln of ndaWrapLines(text, f, size, maxW - indent)) {
+      ensure(leading);
+      page.drawText(ln, { x: M + indent, y: y - size, size, font: f });
+      y -= leading;
+    }
+    y -= opts.after === undefined ? 8 : opts.after;
+  };
+  const heading = text => para(text, { font: bold, size: 11.5, after: 4 });
+  const centered = (text, size, f) => {
+    ensure(size * 1.7);
+    page.drawText(text, { x: (W - f.widthOfTextAtSize(text, size)) / 2, y: y - size, size, font: f });
+    y -= size * 1.7;
+  };
+  // A "Label: ____" line for the blank payer name field.
+  const blankLine = label => {
+    ensure(26);
+    page.drawText(label, { x: M, y: y - 11, size: 11, font });
+    const lx = M + font.widthOfTextAtSize(label, 11) + 4;
+    page.drawLine({ start: { x: lx, y: y - 12 }, end: { x: lx + 220, y: y - 12 }, thickness: 0.7 });
+    y -= 26;
+  };
+  // A "Label: value" line, the value in the signature script font.
+  const signedLine = (label, value) => {
+    ensure(26);
+    page.drawText(label, { x: M, y: y - 11, size: 11, font });
+    const lx = M + font.widthOfTextAtSize(label, 11) + 4;
+    page.drawText(value, { x: lx, y: y - 12.5, size: 13.5, font: sigFont });
+    page.drawLine({ start: { x: lx, y: y - 14 }, end: { x: lx + 220, y: y - 14 }, thickness: 0.7 });
+    y -= 26;
+  };
+  // The consent line: "2) Consent to electronic delivery:" followed
+  // by a small box with an X in it and the word Yes.
+  const consentLine = () => {
+    ensure(26);
+    const label = '2) Consent to electronic delivery:';
+    page.drawText(label, { x: M, y: y - 11, size: 11, font });
+    const bx = M + font.widthOfTextAtSize(label, 11) + 8;
+    page.drawLine({ start: { x: bx, y: y - 13 }, end: { x: bx + 11, y: y - 13 }, thickness: 0.8 });
+    page.drawLine({ start: { x: bx, y: y - 2 }, end: { x: bx + 11, y: y - 2 }, thickness: 0.8 });
+    page.drawLine({ start: { x: bx, y: y - 13 }, end: { x: bx, y: y - 2 }, thickness: 0.8 });
+    page.drawLine({ start: { x: bx + 11, y: y - 13 }, end: { x: bx + 11, y: y - 2 }, thickness: 0.8 });
+    page.drawText('X', { x: bx + 2.4, y: y - 11.5, size: 9.5, font: bold });
+    page.drawText('Yes', { x: bx + 17, y: y - 11, size: 11, font });
+    y -= 26;
+  };
+
+  centered('CONSENT TO ELECTRONIC DELIVERY OF FORMS 1099', 13, bold);
+  y -= 6;
+  blankLine('Name of Payer:');
+  y -= 2;
+  para('Publication 1179 of the Internal Revenue Service requires a Payer to receive affirmative consent from recipients in order to deliver Forms 1099 electronically. This correspondence will provide you with disclosures required under IRS requirements. If after reading the disclosures below you choose to have your 1099 delivered electronically, please return this consent form.', { after: 12 });
+  para('1) Name of Recipient: ' + v.name, { after: 6 });
+  consentLine();
+  y -= 4;
+
+  heading('IMPORTANT DISCLOSURE INFORMATION');
+  para('1) If you do not consent to electronic delivery, you will receive a paper 1099 in the mail, which will be delivered to the address that we currently have on file.', { after: 6 });
+  para('2) Your consent to electronic delivery will apply to all future 1099s unless consent is withdrawn by you (see point 4 below).', { after: 6 });
+  para('3) If for any reason you would like a paper copy of your 1099 after you have consented to electronic delivery, you may submit a request via e-mail (see #10 below) or send a written request to (see #11 below). Requesting a paper copy of your 1099 will not be treated as a withdrawal of consent.', { after: 6 });
+  para('4) If you would like to withdraw your consent to electronic delivery, you may submit a notice via e-mail (see #10 below) or send a written request to (see #11 below). Your consent is considered withdrawn on the date the Payer receives your written request to withdraw consent. The Payer will confirm the withdrawal and its effective date in writing. A withdrawal of consent does not apply to a 1099 that was e-mailed to you in accordance with IRS Requirements before the effective date of the withdrawal of consent.', { after: 6 });
+  para('5) The Payer will cease providing Forms 1099 to you electronically if you provide a notice to withdraw consent, if you are no longer a Recipient or if regulations change to prohibit the form of delivery.', { after: 6 });
+  para('6) If you need to update your contact information that we have on file, e-mail the update to (see #10 below).', { after: 6 });
+  para('7) We will notify you if there are any changes to the contact information of the Payer.', { after: 6 });
+  para('8) You will need a computer, printer and Adobe Acrobat software to access, print and retain your 1099.', { after: 6 });
+  para('9) Your 1099 may be required to be printed and attached to a federal, state or local income tax return.', { after: 12 });
+  para('10) Contact email: info@legacyyachtcharters.com', { after: 6 });
+  para('11) Contact address: 888 Biscayne Blvd, unit 3909, Miami, FL, 33132', { after: 16 });
+
+  para('Sincerely yours,', { after: 18 });
+  signedLine('Recipient\u2019s signature:', v.signatureName);
+  para('Date: ' + ndaShortDate(v.date), { after: 12 });
+
+  return doc.save();
+}
+
 function createTimeClock({ pool, dataFile, requireAuth }) {
   const router = express.Router();
   let store;
@@ -437,6 +549,10 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       // signed Non-Disclosure Agreement was received. The agreement
       // itself is never stored in the hub.
       await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS nda_year INTEGER');
+      // 1099 consent tracking is the same kind of year marker: the
+      // year a signed Consent to Electronic Delivery of Forms 1099
+      // was received. The form itself is never stored in the hub.
+      await pool.query('ALTER TABLE tc_people ADD COLUMN IF NOT EXISTS consent1099_year INTEGER');
       // Location captured at clock in and out, when the crew member's
       // phone shares it. Null columns mean the location was not shared.
       await pool.query('ALTER TABLE tc_entries ADD COLUMN IF NOT EXISTS in_lat DOUBLE PRECISION');
@@ -498,8 +614,8 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         };
       }
       // Normalize older files: every person gains pinHash, payRate,
-      // w9Year and ndaYear slots and the data gains a settings record,
-      // without losing data.
+      // w9Year, ndaYear and consent1099Year slots and the data gains
+      // a settings record, without losing data.
       data.settings = data.settings || {};
       data.people = (data.people || []).map(p => ({
         id: p.id,
@@ -509,6 +625,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
         email: p.email || null,
         w9Year: p.w9Year === undefined || p.w9Year === null || p.w9Year === '' ? null : Number(p.w9Year),
         ndaYear: p.ndaYear === undefined || p.ndaYear === null || p.ndaYear === '' ? null : Number(p.ndaYear),
+        consent1099Year: p.consent1099Year === undefined || p.consent1099Year === null || p.consent1099Year === '' ? null : Number(p.consent1099Year),
       }));
       data.entries = (data.entries || []).map(e => ({ ...e, inLoc: e.inLoc || null, outLoc: e.outLoc || null }));
       data.tasks = (data.tasks || []).map(t => ({ id: t.id, personId: t.personId, kind: t.kind, text: t.text, done: !!t.done }));
@@ -521,7 +638,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       // who is missing (no PIN, no rate; the manager sets those).
       for (const name of seed.people) {
         if (!data.people.some(p => p.name === name)) {
-          data.people.push({ id: data.nextPersonId++, name, pinHash: null, payRate: null, email: null, w9Year: null, ndaYear: null });
+          data.people.push({ id: data.nextPersonId++, name, pinHash: null, payRate: null, email: null, w9Year: null, ndaYear: null, consent1099Year: null });
         }
       }
       data.nextEntryId = data.nextEntryId || (data.entries.reduce((m, e) => Math.max(m, e.id), 0) + 1);
@@ -543,6 +660,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     const rate = r.pay_rate !== undefined ? r.pay_rate : r.payRate;
     const w9 = r.w9_year !== undefined ? r.w9_year : r.w9Year;
     const nda = r.nda_year !== undefined ? r.nda_year : r.ndaYear;
+    const c1099 = r.consent1099_year !== undefined ? r.consent1099_year : r.consent1099Year;
     return {
       id: r.id,
       name: r.name,
@@ -551,10 +669,11 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       email: r.email || null,
       w9Year: w9 === null || w9 === undefined || w9 === '' ? null : Number(w9),
       ndaYear: nda === null || nda === undefined || nda === '' ? null : Number(nda),
+      consent1099Year: c1099 === null || c1099 === undefined || c1099 === '' ? null : Number(c1099),
     };
   }
   function publicPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash }; }
-  function managerPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash, payRate: p.payRate, email: p.email || null, w9Year: p.w9Year, ndaYear: p.ndaYear }; }
+  function managerPerson(p) { return { id: p.id, name: p.name, hasPin: !!p.pinHash, payRate: p.payRate, email: p.email || null, w9Year: p.w9Year, ndaYear: p.ndaYear, consent1099Year: p.consent1099Year }; }
   // One captured location off a stored row, from either the Postgres
   // columns (in_lat / in_lng / in_acc) or the JSON field (inLoc).
   function entryLoc(r, pgPrefix, jsKey) {
@@ -750,7 +869,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       const { rows } = await store.pool.query('INSERT INTO tc_people (name) VALUES ($1) RETURNING id', [clean]);
       return { id: rows[0].id, name: clean };
     }
-    const person = { id: store.data.nextPersonId++, name: clean, pinHash: null, payRate: null, email: null, w9Year: null, ndaYear: null };
+    const person = { id: store.data.nextPersonId++, name: clean, pinHash: null, payRate: null, email: null, w9Year: null, ndaYear: null, consent1099Year: null };
     store.data.people.push(person);
     saveFile();
     return { id: person.id, name: person.name };
@@ -1040,6 +1159,31 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
       saveFile();
     }
     return managerPerson({ ...person, ndaYear: year });
+  }
+
+  // 1099 consent on file marker, the same shape as the W-9 and NDA
+  // markers: only the year the signed Consent to Electronic Delivery
+  // of Forms 1099 was received is kept here. A blank value clears
+  // the marker. The manager can set it by hand in manager mode; it
+  // is also set on its own when a crew member signs the consent on
+  // the consent page under a name that is on the crew list.
+  async function setPersonConsent1099(id, yearRaw) {
+    const person = await findPersonById(id);
+    if (!person) throw new Error('That person is not on the list.');
+    let year = null;
+    if (yearRaw !== null && yearRaw !== undefined && String(yearRaw).trim() !== '') {
+      if (!/^\d{4}$/.test(String(yearRaw).trim())) throw new Error('Enter the 1099 consent year as four digits, or leave it blank to clear it.');
+      year = Number(yearRaw);
+      if (year < 2000 || year > 2100) throw new Error('Enter the 1099 consent year as four digits, or leave it blank to clear it.');
+    }
+    if (store.mode === 'pg') {
+      await store.pool.query('UPDATE tc_people SET consent1099_year=$1 WHERE id=$2', [year, person.id]);
+    } else {
+      const p = store.data.people.find(x => x.id === person.id);
+      if (p) p.consent1099Year = year;
+      saveFile();
+    }
+    return managerPerson({ ...person, consent1099Year: year });
   }
 
   async function listEntriesRecent(limit) {
@@ -1381,6 +1525,81 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
+  // ---------------- api: 1099 electronic delivery consent ----------------
+  // Values are validated, the complete consent form is built as a PDF
+  // in memory, and emailed to Mark (CC Shahzain) through the same
+  // mailer the W-9 form uses. The form itself is never stored; the
+  // only thing kept is the year it was received, noted on the
+  // matching person's record (matched by name, the same lookup the
+  // crew list uses) once the form has been emailed.
+  function validateConsent1099(body) {
+    const b = body || {};
+    const clean = (s, max) => String(s || '').trim().slice(0, max);
+    const v = {
+      name: clean(b.name, 120),
+      signatureName: clean(b.signatureName, 120),
+      date: clean(b.date, 10),
+    };
+    if (!v.name) throw new Error('Enter your full name.');
+    if (b.consent !== true) throw new Error('Please check the Yes box to consent to electronic delivery of your 1099.');
+    if (!v.signatureName) throw new Error('Type your name as your signature.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) throw new Error('Pick the date.');
+    return v;
+  }
+
+  async function sendConsent1099Mail(v, pdfBytes) {
+    const t = w9Mailer();
+    if (!t) { console.log('consent1099 prepared, mail skipped: GMAIL_APP_PASSWORD not set'); return false; }
+    const fileName = 'Consent-1099-Electronic-Delivery-' + v.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '.pdf';
+    await t.sendMail({
+      from: '"Starship V Time Clock" <' + t._fromUser + '>',
+      to: 'mark@spurling.net',
+      cc: 'shahzain@gmail.com',
+      subject: 'Completed 1099 Electronic Delivery Consent, ' + v.name,
+      text: [
+        'A completed Consent to Electronic Delivery of Forms 1099 for ' + v.name + ' is attached.',
+        '',
+        'It was filled out and signed on the Starship V time clock page and emailed straight to you.',
+        'The form itself is not stored on the hub; only the year it was received is noted on the crew list.',
+      ].join('\n'),
+      attachments: [{ filename: fileName, content: Buffer.from(pdfBytes) }],
+    });
+    return true;
+  }
+
+  // Tiny in-memory rate limit, same idea as the W-9 form.
+  const consent1099Hits = new Map();
+  function consent1099RateLimited(ip) {
+    const now = Date.now();
+    const arr = (consent1099Hits.get(ip) || []).filter(t => now - t < 10 * 60 * 1000);
+    arr.push(now);
+    consent1099Hits.set(ip, arr);
+    return arr.length > 5;
+  }
+
+  router.post('/api/consent1099', async (req, res) => {
+    try {
+      if (consent1099RateLimited(req.ip || '')) throw new Error('Too many tries. Please wait a bit and try again.');
+      const v = validateConsent1099(req.body);
+      const pdfBytes = await buildConsent1099Pdf(v);
+      let emailed = false;
+      try {
+        emailed = await sendConsent1099Mail(v, pdfBytes);
+      } catch (e) {
+        console.error('consent1099 mail failed');
+        return res.status(500).json({ error: 'Your consent form was filled out, but the email could not be sent. Please tell the captain.' });
+      }
+      // Note the year on the matching crew member's record. A name
+      // that is not on the crew list simply leaves no marker, and a
+      // marker problem never fails a form that was already emailed.
+      const person = await findPerson(v.name);
+      if (person) {
+        try { await setPersonConsent1099(person.id, v.date.slice(0, 4)); } catch (e) { /* the emailed PDF is the record */ }
+      }
+      res.json({ ok: true, emailed });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   // ---------------- api: manager ----------------
   router.get('/api/manager/status', async (req, res) => {
     res.json({ pinSet: !!(await getSetting('manager_pin_hash')), unlocked: managerUnlocked(req) });
@@ -1440,6 +1659,10 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
     try { res.json({ ok: true, person: await setPersonNda(req.params.id, req.body.year) }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
+  router.post('/api/manager/people/:id/consent1099', requireManager, async (req, res) => {
+    try { res.json({ ok: true, person: await setPersonConsent1099(req.params.id, req.body.year) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
   router.get('/api/manager/entries', requireManager, async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 200);
     res.json({ entries: await listEntriesRecent(limit) });
@@ -1464,6 +1687,7 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   router.get('/manager', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'manager.html')));
   router.get('/w9', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'w9.html')));
   router.get('/nda', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'nda.html')));
+  router.get('/consent1099', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'consent1099.html')));
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'timeclock', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'timeclock')));
 
@@ -1495,4 +1719,4 @@ function createTimeClock({ pool, dataFile, requireAuth }) {
   return { router, ready: init(), pins };
 }
 
-module.exports = { createTimeClock, fillW9Pdf, buildNdaPdf };
+module.exports = { createTimeClock, fillW9Pdf, buildNdaPdf, buildConsent1099Pdf };

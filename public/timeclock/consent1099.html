@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>1099 Electronic Delivery Consent, Starship V Time Clock</title>
+<style>
+  :root{--navy:#0d2137;--navy2:#12314f;--gold:#f5b301;--red:#d64545;--green:#2e9e62;--ink:#14232f;--mut:#5c6b78;--line:#dde4ea;--bg:#f4f6f8}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--navy);color:#fff;padding:14px 16px 14px;position:sticky;top:0;z-index:30}
+  header h1{font-size:19px;margin:0 0 2px} header .sub{font-size:12px;color:#b9cbdd}
+  .logout{float:right;color:#b9cbdd;font-size:12px}
+  main{padding:14px 16px 90px;max-width:560px;margin:0 auto}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+  label{display:block;font-size:13px;color:var(--mut);margin-bottom:6px;font-weight:600}
+  input[type=text],input[type=date]{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:#fff;color:var(--ink)}
+  .fld{margin-bottom:14px}
+  .agree{font-size:14.5px;line-height:1.6;color:var(--ink)}
+  .agree .title{font-weight:800;color:var(--navy);text-align:center;font-size:16px;letter-spacing:.4px;margin-bottom:12px}
+  .agree h4{color:var(--navy);margin:16px 0 4px;font-size:14.5px}
+  .agree p{margin:0 0 8px}
+  .agree .party{font-weight:700}
+  .agree .sub-item{margin-left:16px}
+  .certcheck{display:flex;gap:10px;align-items:flex-start;margin-top:12px;font-size:15px;font-weight:600;cursor:pointer}
+  .certcheck input{margin-top:3px;flex:0 0 auto;width:20px;height:20px}
+  .btn{display:inline-block;border:0;border-radius:8px;padding:13px 16px;font-weight:700;font-size:16px;cursor:pointer;background:var(--navy);color:#fff;text-decoration:none}
+  .btn.gold{background:var(--gold);color:var(--ink)} .btn.alt{background:#e8edf1;color:var(--ink)}
+  .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .msg{margin-top:12px;font-size:15px;font-weight:600;min-height:20px}
+  .msg.ok{color:#1d6b41} .msg.err{color:#a12b2b}
+  .note{font-size:13.5px;color:var(--mut);line-height:1.5}
+  h3{color:var(--navy);margin:0 0 8px;font-size:16px}
+</style>
+</head>
+<body>
+<header>
+  <a class="logout" href="/logout">Sign out</a> <a class="logout" href="/" style="margin-right:12px;background:linear-gradient(160deg,#0b2239,#12365a);color:#fff;padding:8px 16px;border:1px solid #c9a227;border-radius:999px;text-decoration:none;font-weight:600;letter-spacing:1.5px;font-size:13px"><span style="color:#c9a227;font-size:14px">&#9875;</span> HOME</a>
+  <h1>1099 Electronic Delivery Consent</h1>
+  <div class="sub">Consent to Electronic Delivery of Forms 1099</div>
+</header>
+<main>
+  <section class="panel">
+    <div class="note">Read the form below, then give your consent and sign at the bottom. When you send it, the completed form is emailed to Captain Mark as a PDF. The form itself is not saved on this site; only the year it was received is noted for the captain&rsquo;s records.</div>
+  </section>
+  <section class="panel agree">
+    <div class="title">CONSENT TO ELECTRONIC DELIVERY OF FORMS 1099</div>
+    <p>Name of Payer: ____________________</p>
+    <p>Publication 1179 of the Internal Revenue Service requires a Payer to receive affirmative consent from recipients in order to deliver Forms 1099 electronically. This correspondence will provide you with disclosures required under IRS requirements. If after reading the disclosures below you choose to have your 1099 delivered electronically, please return this consent form.</p>
+    <p>1) Name of Recipient: <span class="party" id="agreeName">Your name</span></p>
+    <p>2) Consent to electronic delivery: &#9746; Yes (check the box indicating your consent)</p>
+    <h4>IMPORTANT DISCLOSURE INFORMATION</h4>
+    <p>1) If you do not consent to electronic delivery, you will receive a paper 1099 in the mail, which will be delivered to the address that we currently have on file.</p>
+    <p>2) Your consent to electronic delivery will apply to all future 1099s unless consent is withdrawn by you (see point 4 below).</p>
+    <p>3) If for any reason you would like a paper copy of your 1099 after you have consented to electronic delivery, you may submit a request via e-mail (see #10 below) or send a written request to (see #11 below). Requesting a paper copy of your 1099 will not be treated as a withdrawal of consent.</p>
+    <p>4) If you would like to withdraw your consent to electronic delivery, you may submit a notice via e-mail (see #10 below) or send a written request to (see #11 below). Your consent is considered withdrawn on the date the Payer receives your written request to withdraw consent. The Payer will confirm the withdrawal and its effective date in writing. A withdrawal of consent does not apply to a 1099 that was e-mailed to you in accordance with IRS Requirements before the effective date of the withdrawal of consent.</p>
+    <p>5) The Payer will cease providing Forms 1099 to you electronically if you provide a notice to withdraw consent, if you are no longer a Recipient or if regulations change to prohibit the form of delivery.</p>
+    <p>6) If you need to update your contact information that we have on file, e-mail the update to (see #10 below).</p>
+    <p>7) We will notify you if there are any changes to the contact information of the Payer.</p>
+    <p>8) You will need a computer, printer and Adobe Acrobat software to access, print and retain your 1099.</p>
+    <p>9) Your 1099 may be required to be printed and attached to a federal, state or local income tax return.</p>
+    <p>10) Contact email: info@legacyyachtcharters.com</p>
+    <p>11) Contact address: 888 Biscayne Blvd, unit 3909, Miami, FL, 33132</p>
+    <p>Sincerely yours,</p>
+  </section>
+  <section class="panel">
+    <h3>Sign the consent form</h3>
+    <div class="fld">
+      <label for="fName">Recipient full name</label>
+      <input type="text" id="fName" autocomplete="name">
+    </div>
+    <div class="fld">
+      <label for="fSignature">Signature (type your full name)</label>
+      <input type="text" id="fSignature" autocomplete="name">
+    </div>
+    <div class="fld" style="margin-bottom:0">
+      <label for="fDate">Date</label>
+      <input type="date" id="fDate">
+    </div>
+    <label class="certcheck"><input type="checkbox" id="fConsent"><span>Consent to electronic delivery: Yes. I consent to receive my Forms 1099 electronically, as described above.</span></label>
+    <div class="btnrow">
+      <button class="btn gold" id="sendBtn" type="button">Send my consent to Captain Mark</button>
+      <a class="btn alt" href="/timeclock">Back to the clock</a>
+    </div>
+    <div class="msg" id="msg"></div>
+  </section>
+</main>
+<script src="/timeclock/consent1099.js"></script>
+</body>
+</html>

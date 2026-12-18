@@ -110,7 +110,8 @@ function renderPeople() {
       ' &middot; Rate: ' + (p.payRate === null || p.payRate === undefined ? 'none' : '$' + Number(p.payRate).toFixed(2) + ' per hour') +
       ' &middot; Email: ' + (p.email ? esc(p.email) : 'not on file') +
       ' &middot; W-9: ' + (p.w9Year ? 'on file, ' + p.w9Year : 'not on file') +
-      ' &middot; NDA: ' + (p.ndaYear ? 'on file, ' + p.ndaYear : 'not on file');
+      ' &middot; NDA: ' + (p.ndaYear ? 'on file, ' + p.ndaYear : 'not on file') +
+      ' &middot; 1099 consent: ' + (p.consent1099Year ? 'on file, ' + p.consent1099Year : 'not on file');
     return '<div class="person" data-id="' + p.id + '">' +
       '<div class="nm">' + esc(p.name) + '</div>' +
       '<div class="st">' + st + '</div>' +
@@ -129,6 +130,9 @@ function renderPeople() {
       '<div class="setrow"><div class="fld"><label>NDA year received (blank clears it)</label>' +
       '<input type="text" class="ndaIn" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Year, for example 2026" value="' + (p.ndaYear ? esc(p.ndaYear) : '') + '"></div>' +
       '<button class="btn small ndaBtn" type="button">Save NDA</button></div>' +
+      '<div class="setrow"><div class="fld"><label>1099 consent year received (blank clears it)</label>' +
+      '<input type="text" class="c1099In" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Year, for example 2026" value="' + (p.consent1099Year ? esc(p.consent1099Year) : '') + '"></div>' +
+      '<button class="btn small c1099Btn" type="button">Save 1099 consent</button></div>' +
       '</div>';
   }).join('');
   box.querySelectorAll('.person').forEach(row => {
@@ -165,6 +169,13 @@ function renderPeople() {
       try {
         const d = await call('/timeclock/api/manager/people/' + id + '/nda', 'POST', { year: row.querySelector('.ndaIn').value });
         showMsg($('peopleMsg'), d.person.ndaYear ? 'NDA marker saved for ' + d.person.ndaYear + '.' : 'NDA marker cleared.', true);
+        loadPeople();
+      } catch (e) { if (!guard(e)) showMsg($('peopleMsg'), e.message, false); }
+    });
+    row.querySelector('.c1099Btn').addEventListener('click', async () => {
+      try {
+        const d = await call('/timeclock/api/manager/people/' + id + '/consent1099', 'POST', { year: row.querySelector('.c1099In').value });
+        showMsg($('peopleMsg'), d.person.consent1099Year ? '1099 consent marker saved for ' + d.person.consent1099Year + '.' : '1099 consent marker cleared.', true);
         loadPeople();
       } catch (e) { if (!guard(e)) showMsg($('peopleMsg'), e.message, false); }
     });
