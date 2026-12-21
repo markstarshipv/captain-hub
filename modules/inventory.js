@@ -238,7 +238,24 @@ function createInventory({ pool, dataFile, requireAuth, reportToken, pins, gate,
     // reorderCount is always 0 now: the reorder point concept was removed
     // (2026-11-15). The key stays so the report shape is unchanged for the
     // Monday report and cart builder consumers.
-    return { generatedAt: new Date().toISOString(), total: items.length, counted, toOrder, reorderCount: 0, byVendor };
+    // Freshness fields (added 2026-12-21 at Mark's direction): the Monday
+    // order report must not go out on stale counts, so the feed reports when
+    // counting last happened and how many items were counted in the last
+    // 7 days. The Monday job prompts Mark instead of sending when no item
+    // was counted in that window.
+    let latestCountedAt = null;
+    let countedWithin7Days = 0;
+    const sevenDaysAgo = Date.now() - 7 * 24 * 3600 * 1000;
+    for (const it of items) {
+      if (it.lastCountedAt) {
+        const t = new Date(it.lastCountedAt).getTime();
+        if (!isNaN(t)) {
+          if (t >= sevenDaysAgo) countedWithin7Days++;
+          if (!latestCountedAt || t > new Date(latestCountedAt).getTime()) latestCountedAt = it.lastCountedAt;
+        }
+      }
+    }
+    return { generatedAt: new Date().toISOString(), total: items.length, counted, toOrder, reorderCount: 0, byVendor, latestCountedAt, countedWithin7Days };
   }
 
   // ---------------- shopping cart requests ----------------
