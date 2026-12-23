@@ -740,6 +740,19 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'update.tgz'));
   });
 
+  // ---- Camera patcher script: public, no hub sign-in ----
+  // The single patch_cameras.py from the Queen Bee camera add-on,
+  // served at /queenbee/patch_cameras.py for the same reason as the
+  // update package above: Mark can curl just this one file onto the
+  // Pi to pick up patcher fixes (e.g. the cameras-show.txt filter)
+  // without re-downloading the whole camera package. It is a plain
+  // script with no credentials or secrets in it. This route serves
+  // exactly this one file and nothing else.
+  router.get('/patch_cameras.py', (req, res) => {
+    res.type('text/plain');
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'patch_cameras.py'));
+  });
+
   // ---- everything below needs the hub sign-in ----
   router.use(requireAuth);
 
