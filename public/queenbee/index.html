@@ -114,6 +114,21 @@
     border-radius:10px; padding:12px 16px; font-size:15px; font-weight:800; letter-spacing:1.5px;
     margin-top:12px; text-align:center;}
   .alarm-banner.show{display:block;}
+  .alerts-banner{display:none; background:#4a3208; border:1px solid var(--amber);
+    color:#ffe9c4; border-radius:12px; padding:12px 16px; margin:12px 0;
+    font-size:13.5px; font-weight:700; letter-spacing:1px; text-align:center; line-height:1.7;}
+  .alerts-banner.show{display:block;}
+  .al-field{display:flex; justify-content:space-between; align-items:center; gap:12px;
+    padding:7px 0; border-bottom:1px solid #12293d; font-size:11px;
+    letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .al-field input{width:104px; padding:8px 10px; border-radius:8px; text-align:right;
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    font-size:14px; font-weight:700;}
+  .pow-grand{margin-top:14px; font-size:18px; font-weight:800; letter-spacing:1px;}
+  #movedStatus{color:var(--muted);}
+  #movedStatus.armed{color:var(--green);}
+  #movedStatus.alarm{color:var(--red);}
+
   .anchor-plot{width:100%; max-width:250px; display:block; margin:4px auto;}
   .anchor-controls{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px;}
   .anchor-controls label{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
@@ -169,6 +184,7 @@
 
   <div class="updated" id="updatedLine">Waiting for the first update from the boat&hellip;</div>
   <div class="banner" id="staleBanner">No update has arrived in over 15 minutes. The Pi may be offline, the boat network may be down, or the boat may be away from the marina connection. The readings below are the last ones received.</div>
+  <div class="alerts-banner" id="alertsBanner"></div>
 
   <div class="grid">
     <div class="card">
@@ -206,6 +222,14 @@
       <h3 style="margin:0">TANK LEVELS<span class="badge-demo" id="tanksBadge">DEMO DATA</span></h3>
       <div id="tanksBody"></div>
       <div class="foot-note">PHASE 2 SENSORS REPLACE THE DEMO LEVELS WITH LIVE READINGS</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">SHORE POWER<span class="badge-demo" id="powerBadge">DEMO DATA</span></h3>
+      <div id="powerBody"></div>
+      <div class="foot-note">TWO PZEM-004T MODULES ON THE SALON ESP32, ONE PER LEG &middot; AS PUSHED BY THE PI &middot; DEMO UNTIL THEY PUBLISH</div>
     </div>
   </div>
 
@@ -279,6 +303,24 @@
 
   <div class="grid" style="margin-top:12px">
     <div class="card wide">
+      <h3 style="margin:0">BOAT-MOVED WATCH</h3>
+      <div class="alarm-banner" id="movedAlarm">BOAT MOVED &middot; OUTSIDE THE REST LIMIT</div>
+      <div class="tide-head">
+        <span class="h" id="movedState">&ndash;</span>
+        <span class="next" id="movedDetail"></span>
+      </div>
+      <div class="anchor-controls">
+        <label>LIMIT<input id="movedThreshold" type="number" min="25" max="10000" step="25" value="300"> FT</label>
+        <button class="ctl-btn arm" id="movedEnableBtn" type="button">ENABLE</button>
+        <button class="ctl-btn" id="movedDisableBtn" type="button">DISABLE</button>
+      </div>
+      <div class="cmd-status" id="movedCmdStatus"></div>
+      <div class="foot-note">RUNS EVEN WITH THE ANCHOR WATCH OFF &middot; THE STATE SHOWN IS AS REPORTED BY THE PI, NEVER FROM THE BUTTON PRESS &middot; THE REST POINT LATCHES AFTER THE BOAT SITS STILL FOR 15 MIN</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
       <h3 style="margin:0">AIS TARGETS</h3>
       <svg class="ais-plot" id="aisPlot" viewBox="0 0 300 300" role="img" aria-label="AIS target plot"></svg>
       <div class="posline" id="aisEmpty">No AIS targets reported.</div>
@@ -304,7 +346,19 @@
     <div class="card wide">
       <h3>EVENTS</h3>
       <div id="eventsBody"></div>
-      <div class="foot-note">RECORDED BY THE PI: ANCHOR, BATTERY, GPS AND SHORE POWER CHANGES</div>
+      <div class="foot-note">RECORDED BY THE PI: ANCHOR, BOAT-MOVED, BATTERY, GPS, SHORE POWER AND LIMIT ALERTS</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>ALERT LIMITS</h3>
+      <div id="alertForm"></div>
+      <div class="anchor-controls">
+        <button class="ctl-btn" id="alertSaveBtn" type="button">SAVE LIMITS</button>
+        <span class="cmd-status" id="alertSaveStatus"></span>
+      </div>
+      <div class="foot-note">BLANK MEANS THAT CHECK IS OFF &middot; SAVING SENDS THE LIMITS TO THE PI, WHICH CONFIRMS WHAT IT LOADED</div>
     </div>
   </div>
 </div>
@@ -586,6 +640,12 @@ function stripModel(s, live, opts){
       ? { t: s.shore.source === 'generator' ? 'GENERATOR' : 'SHORE ON', cls: 'ok' }
       : { t: 'SHORE OFF', cls: 'bad' };
   } else m.shore = { t: 'NOT INSTALLED', cls: 'mut' };
+  if (s.power && typeof s.power === 'object'){
+    const pm = powerModel(s);
+    if (pm.totalAmps != null)
+      m.shore = { t: 'SHORE ' + pm.totalAmps.toFixed(1) + ' A',
+        cls: pm.totalAmps > 48 ? 'bad' : (pm.totalAmps > 40 ? 'warn' : 'ok') };
+  }
   if (typeof b.soc === 'number'){
     const word = b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'LOAD' : 'FLOAT');
     m.batt = { t: Math.round(b.soc) + '% · ' + word,
@@ -597,7 +657,10 @@ function stripModel(s, live, opts){
     ? { t: String(s.network).toUpperCase() + (live ? ' · LIVE' : ' · DEMO'), cls: live ? 'ok' : 'mut' }
     : { t: '–', cls: 'mut' };
   if (s.anchor && s.anchor.alarm) m.alarms = { t: 'ANCHOR ALARM', cls: 'bad' };
+  else if (s.moved && s.moved.alarm) m.alarms = { t: 'BOAT MOVED', cls: 'bad' };
   else if (opts && opts.stale) m.alarms = { t: 'PI OFFLINE', cls: 'bad' };
+  else if (Array.isArray(s.alerts) && s.alerts.length)
+    m.alarms = { t: s.alerts.length + (s.alerts.length === 1 ? ' ALERT' : ' ALERTS'), cls: 'bad' };
   else if (typeof b.soc === 'number' && b.soc < 20) m.alarms = { t: 'LOW BATTERY', cls: 'bad' };
   else m.alarms = { t: 'NO ALARMS', cls: 'ok' };
   m.upd = s.sentAt && !isNaN(Date.parse(s.sentAt))
@@ -650,12 +713,72 @@ function enginesModel(s){
     grp('STARBOARD ENGINE', src.starboard, false),
     grp('GENERATOR', src.generator, true)] };
 }
+/* ---------- shore power model (PZEM legs; demo until they publish) ---------- */
+const DEMO_POWER = {
+  l1: { volts: 119.8, amps: 6.4, watts: 742, hz: 60.0, pf: 0.97, kwh: 12.4 },
+  l2: { volts: 120.6, amps: 3.1, watts: 355, hz: 60.0, pf: 0.95, kwh: 8.1 }
+};
+function powerModel(s){
+  const src = (s.power && typeof s.power === 'object') ? s.power : DEMO_POWER;
+  const leg = raw => {
+    const e = (raw && typeof raw === 'object') ? raw : {};
+    const num = v => typeof v === 'number' ? v : null;
+    return { volts: num(e.volts), amps: num(e.amps), watts: num(e.watts),
+             hz: num(e.hz), pf: num(e.pf), kwh: num(e.kwh) };
+  };
+  const l1 = leg(src.l1), l2 = leg(src.l2);
+  const sum = (a, b) => (a != null || b != null) ? (a || 0) + (b || 0) : null;
+  return { demo: !s.power, l1, l2,
+           totalWatts: sum(l1.watts, l2.watts), totalAmps: sum(l1.amps, l2.amps) };
+}
+function shoreAmpsColor(a){
+  if (typeof a !== 'number') return '#7fa3b5';
+  return a > 48 ? '#ff6b5e' : (a > 40 ? '#f0a832' : '#3ddc84');
+}
+const SHORE_AMP_ZONES = [{from: 40, to: 48, color: '#f0a832'}, {from: 48, to: 50, color: '#ff6b5e'}];
+
+/* ---------- alert limits (echoed by the Pi as alertSettings) ---------- */
+const ALERT_FIELDS = [
+  ['socLowPct', 'HOUSE BATTERY LOW (%)'],
+  ['voltsLow', 'HOUSE VOLTAGE LOW (V)'],
+  ['voltsHigh', 'HOUSE VOLTAGE HIGH (V)'],
+  ['blackHighPct', 'BLACK WATER HIGH (%)'],
+  ['freshLowPct', 'FRESH WATER LOW (%)'],
+  ['fuelLowPct', 'FUEL LOW (%)'],
+  ['roomTempHighF', 'ROOM TEMP HIGH (\u00b0F)'],
+  ['humidityHighPct', 'HUMIDITY HIGH (%)'],
+  ['coolantHighF', 'COOLANT HIGH (\u00b0F)'],
+  ['oilLowPsi', 'OIL PRESSURE LOW (PSI)'],
+];
+const ALERT_UNITS = { socLowPct: '%', voltsLow: ' V', voltsHigh: ' V',
+  blackHighPct: '%', freshLowPct: '%', fuelLowPct: '%',
+  roomTempHighF: ' \u00b0F', humidityHighPct: '%', coolantHighF: ' \u00b0F',
+  oilLowPsi: ' psi' };
+const ALERT_LOW_KEYS = new Set(['socLowPct', 'voltsLow', 'freshLowPct', 'fuelLowPct', 'oilLowPsi']);
+function fmtNum(v){
+  return typeof v === 'number' ? String(Math.round(v * 100) / 100) : '\u2013';
+}
+function alertText(a){
+  const base = String(a.key || '').split(':')[0];
+  const unit = ALERT_UNITS[base] || '';
+  const verb = ALERT_LOW_KEYS.has(base) ? 'below' : 'above';
+  return a.label + ' ' + fmtNum(a.value) + unit + ' ' + verb + ' ' +
+    fmtNum(a.limit) + unit + ' limit';
+}
+function alertSettingsMatch(a, b){
+  if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return false;
+  return ALERT_FIELDS.every(([k]) => {
+    const x = typeof a[k] === 'number' ? a[k] : null;
+    const y = typeof b[k] === 'number' ? b[k] : null;
+    return x === y || (x !== null && y !== null && Math.abs(x - y) < 1e-9);
+  });
+}
 function eventsModel(s){
   const evs = Array.isArray(s.events) ? s.events : [];
   return evs.filter(e => e && e.text).map(e => {
     const kind = String(e.kind || '');
     let color = '#7fa3b5';
-    if (/(alarm|low|lost)$/.test(kind) || kind.endsWith('-alarm')) color = '#ff6b5e';
+    if (kind === 'alert' || /(alarm|low|lost)$/.test(kind) || kind.endsWith('-alarm')) color = '#ff6b5e';
     else if (kind.endsWith('-ok')) color = '#3ddc84';
     return { timeText: fmtDayTime(e.t), text: String(e.text), color };
   });
@@ -786,6 +909,70 @@ function renderEngines(s){
   jobs.forEach(j => drawGauge($(j[0]), j[1], j[2], j[3], j[4], j[5]));
 }
 
+/* ---------- shore power card (PZEM legs) ---------- */
+function renderPower(s){
+  const m = powerModel(s);
+  $('powerBadge').style.display = m.demo ? '' : 'none';
+  const legHtml = (lab, leg, gi) => {
+    const stats = [
+      ['VOLTAGE', leg.volts == null ? '\u2013' : leg.volts.toFixed(1) + ' V'],
+      ['WATTS', leg.watts == null ? '\u2013' : Math.round(leg.watts) + ' W'],
+      ['FREQUENCY', leg.hz == null ? '\u2013' : leg.hz.toFixed(1) + ' HZ'],
+      ['POWER FACTOR', leg.pf == null ? '\u2013' : leg.pf.toFixed(2)],
+      ['ENERGY', leg.kwh == null ? '\u2013' : leg.kwh.toFixed(1) + ' KWH'],
+    ];
+    return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${lab}</span></div>` +
+      `<div class="eng-gauges"><div class="eng-gcell">` +
+      `<svg class="gauge" id="powG${gi}Amps" viewBox="0 0 170 118"></svg>` +
+      `<div class="gauge-val" style="color:${shoreAmpsColor(leg.amps)}">${leg.amps == null ? '\u2013' : leg.amps.toFixed(1) + ' A'}</div>` +
+      `<div class="gauge-lab">CURRENT</div></div></div>` +
+      `<div class="eng-stats">` + stats.map(([l, v]) =>
+        `<div class="eng-stat"><div class="lab">${l}</div><div class="v">${v}</div></div>`).join('') +
+      `</div></div>`;
+  };
+  $('powerBody').innerHTML = legHtml('LEG 1 \u00b7 L1', m.l1, 1) + legHtml('LEG 2 \u00b7 L2', m.l2, 2) +
+    `<div class="pow-grand">TOTAL ${m.totalWatts == null ? '\u2013' : Math.round(m.totalWatts) + ' W'}` +
+    (m.totalAmps != null ? ' \u00b7 ' + m.totalAmps.toFixed(1) + ' A' : '') + '</div>';
+  drawGauge($('powG1Amps'), m.l1.amps, 0, 50, shoreAmpsColor(m.l1.amps), SHORE_AMP_ZONES);
+  drawGauge($('powG2Amps'), m.l2.amps, 0, 50, shoreAmpsColor(m.l2.amps), SHORE_AMP_ZONES);
+}
+
+/* ---------- active alert-limit breaches banner ---------- */
+function renderAlerts(s){
+  const list = Array.isArray(s.alerts) ? s.alerts : [];
+  const el = $('alertsBanner');
+  if (!list.length){
+    el.classList.remove('show');
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML = list.map(a => '&#9888; ' + escText(alertText(a))).join('<br>');
+  el.classList.add('show');
+}
+
+/* ---------- alert limits form ---------- */
+function buildAlertForm(){
+  $('alertForm').innerHTML = ALERT_FIELDS.map(([key, lab]) =>
+    `<label class="al-field"><span>${lab}</span>` +
+    `<input id="al_${key}" type="number" step="any" inputmode="decimal"></label>`).join('');
+}
+function readAlertForm(){
+  const out = {};
+  ALERT_FIELDS.forEach(([key]) => {
+    const el = $('al_' + key);
+    const raw = el && typeof el.value === 'string' ? el.value.trim() : '';
+    const v = raw === '' ? null : Number(raw);
+    out[key] = (v !== null && isFinite(v)) ? v : null;
+  });
+  return out;
+}
+function prefillAlertForm(settings){
+  ALERT_FIELDS.forEach(([key]) => {
+    const el = $('al_' + key);
+    if (!el || document.activeElement === el) return;
+    el.value = typeof settings[key] === 'number' ? settings[key] : '';
+  });
+}
 function renderEvents(s){
   const rows = eventsModel(s);
   $('eventsBody').innerHTML = rows.length
@@ -993,6 +1180,151 @@ async function sendAnchorCommand(armed){
 $('armBtn').addEventListener('click', () => sendAnchorCommand(true));
 $('disarmBtn').addEventListener('click', () => sendAnchorCommand(false));
 
+/* ---------- boat-moved watch ---------- */
+let qbMovedWaiting = null; // { enabled, at } while a moved command awaits the Pi
+let qbMovedPoll = null;
+function renderMoved(s, data){
+  const mv = (s.moved && typeof s.moved === 'object') ? s.moved : null;
+  const stateEl = $('movedState');
+  const detailEl = $('movedDetail');
+  const banner = $('movedAlarm');
+  banner.classList.toggle('show', !!(mv && mv.alarm === true));
+  if (mv && mv.alarm === true)
+    banner.textContent = 'BOAT MOVED \u00b7 ' + Math.round(mv.distanceFt) + ' FT FROM ITS REST POSITION (LIMIT ' + Math.round(mv.thresholdFt) + ' FT)';
+  if (!mv) {
+    stateEl.textContent = 'NOT REPORTED';
+    stateEl.style.color = 'var(--muted)';
+    detailEl.textContent = '';
+  } else if (mv.alarm) {
+    stateEl.textContent = 'ALARM';
+    stateEl.style.color = 'var(--red)';
+    detailEl.textContent = Math.round(mv.distanceFt) + ' ft from its rest position \u00b7 limit ' + Math.round(mv.thresholdFt) + ' ft';
+  } else if (mv.enabled) {
+    stateEl.textContent = 'ENABLED \u00b7 CONFIRMED BY THE PI';
+    stateEl.style.color = 'var(--green)';
+    const parts = [];
+    if (typeof mv.distanceFt === 'number') parts.push(Math.round(mv.distanceFt) + ' ft from rest position');
+    else parts.push('rest point not latched yet');
+    if (typeof mv.thresholdFt === 'number') parts.push('limit ' + Math.round(mv.thresholdFt) + ' ft');
+    detailEl.textContent = parts.join(' \u00b7 ');
+    if (typeof mv.thresholdFt === 'number' && !qbMovedWaiting)
+      $('movedThreshold').value = Math.round(mv.thresholdFt);
+  } else {
+    stateEl.textContent = 'DISABLED';
+    stateEl.style.color = 'var(--muted)';
+    detailEl.textContent = '';
+  }
+  if (qbMovedWaiting && data && !data.commandPending) {
+    const wanted = qbMovedWaiting.enabled;
+    qbMovedWaiting = null;
+    setMovedButtons(false);
+    $('movedCmdStatus').textContent = (mv && mv.enabled === wanted)
+      ? 'Confirmed by the Pi: boat-moved watch is ' + (wanted ? 'ENABLED.' : 'DISABLED.')
+      : 'The Pi picked up the command.';
+  }
+}
+function setMovedButtons(disabled){
+  $('movedEnableBtn').disabled = disabled;
+  $('movedDisableBtn').disabled = disabled;
+}
+async function sendMovedCommand(enabled){
+  const statusEl = $('movedCmdStatus');
+  if (qbMovedWaiting) return;
+  let thresholdFt = parseInt($('movedThreshold').value, 10);
+  if (!Number.isFinite(thresholdFt)) thresholdFt = 300;
+  thresholdFt = Math.max(25, Math.min(10000, thresholdFt));
+  setMovedButtons(true);
+  statusEl.textContent = 'Sending command\u2026';
+  try {
+    const r = await fetch('/queenbee/api/command', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'moved', enabled, thresholdFt }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    statusEl.textContent = 'Command failed to send. Try again.';
+    setMovedButtons(false);
+    return;
+  }
+  qbMovedWaiting = { enabled, at: Date.now() };
+  statusEl.textContent = 'Command sent, waiting for the Pi to confirm\u2026 it picks commands up within about 15 seconds when it is online. The watch only shows ENABLED once the Pi confirms it.';
+  if (qbMovedPoll) clearInterval(qbMovedPoll);
+  let tries = 0;
+  qbMovedPoll = setInterval(async () => {
+    tries++;
+    await load();
+    if (!qbMovedWaiting || tries >= 36) {
+      clearInterval(qbMovedPoll);
+      qbMovedPoll = null;
+      if (qbMovedWaiting) {
+        qbMovedWaiting = null;
+        setMovedButtons(false);
+        statusEl.textContent = 'No confirmation from the Pi yet. It may be offline; the command stays open for 10 minutes.';
+      }
+    }
+  }, 5000);
+}
+$('movedEnableBtn').addEventListener('click', () => sendMovedCommand(true));
+$('movedDisableBtn').addEventListener('click', () => sendMovedCommand(false));
+
+/* ---------- alert limits ---------- */
+let qbAlertsWaiting = null; // settings object while an alerts command awaits the Pi
+let qbAlertsPoll = null;
+let alertEchoSeen = null;
+function renderAlertSettings(s, data){
+  const cur = (s.alertSettings && typeof s.alertSettings === 'object') ? s.alertSettings : null;
+  if (qbAlertsWaiting && data && !data.commandPending) {
+    const wanted = qbAlertsWaiting;
+    qbAlertsWaiting = null;
+    $('alertSaveBtn').disabled = false;
+    $('alertSaveStatus').textContent = (cur && alertSettingsMatch(cur, wanted))
+      ? 'Confirmed by the Pi: alert limits updated.'
+      : 'The Pi picked up the command.';
+  }
+  if (!cur) return;
+  const sig = JSON.stringify(cur);
+  if (sig === alertEchoSeen) return;
+  alertEchoSeen = sig;
+  prefillAlertForm(cur);
+}
+$('alertSaveBtn').addEventListener('click', async () => {
+  const statusEl = $('alertSaveStatus');
+  if (qbAlertsWaiting) return;
+  const settings = readAlertForm();
+  $('alertSaveBtn').disabled = true;
+  statusEl.textContent = 'Sending command\u2026';
+  try {
+    const r = await fetch('/queenbee/api/command', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'alerts', settings }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    statusEl.textContent = 'Command failed to send. Check the values and try again.';
+    $('alertSaveBtn').disabled = false;
+    return;
+  }
+  qbAlertsWaiting = settings;
+  statusEl.textContent = 'Command sent, waiting for the Pi to confirm\u2026 it picks commands up within about 15 seconds when it is online.';
+  if (qbAlertsPoll) clearInterval(qbAlertsPoll);
+  let tries = 0;
+  qbAlertsPoll = setInterval(async () => {
+    tries++;
+    await load();
+    if (!qbAlertsWaiting || tries >= 36) {
+      clearInterval(qbAlertsPoll);
+      qbAlertsPoll = null;
+      if (qbAlertsWaiting) {
+        qbAlertsWaiting = null;
+        $('alertSaveBtn').disabled = false;
+        statusEl.textContent = 'No confirmation from the Pi yet. It may be offline; the command stays open for 10 minutes.';
+      }
+    }
+  }, 5000);
+});
+
 /* ---------- AIS plot + table (unchanged behavior) ---------- */
 const PLOT_SCALES = [1, 3, 6, 12, 24];
 function aisPlotModel(rows){
@@ -1122,11 +1454,16 @@ async function load(){
     renderTide(s);
     renderWeather(s);
     renderAnchor(s, data);
+    renderMoved(s, data);
+    renderPower(s);
+    renderAlerts(s);
+    renderAlertSettings(s, data);
     renderAis(s);
   } catch (e) {
     $('updatedLine').textContent = 'Could not load the latest update. Retrying…';
   }
 }
+buildAlertForm();
 load();
 setInterval(load, 60000);
 
