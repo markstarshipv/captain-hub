@@ -1071,10 +1071,7 @@ function aisPlotModel(rows){
       vx = x + vLen * Math.sin(crad);
       vy = y - vLen * Math.cos(crad);
     }
-    const nm = t.name || String(t.mmsi);
-    return { x, y, vx, vy,
-      label: (nm.length > 16 ? nm.slice(0, 16) : nm) +
-        (typeof t.sogKn === 'number' ? ' ' + t.sogKn.toFixed(1) + ' kn' : '') };
+    return { x, y, vx, vy };
   });
   return { scale, pts };
 }
@@ -1093,9 +1090,6 @@ function drawAisPlot(el, model){
     if (p.vx != null)
       out += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${p.vx.toFixed(1)}" y2="${p.vy.toFixed(1)}" stroke="#38c6da" stroke-width="1.5"/>`;
     out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="#38c6da"/>`;
-    const anchorEnd = p.x > 205;
-    const lx = anchorEnd ? p.x - 6 : p.x + 6;
-    out += `<text x="${lx.toFixed(1)}" y="${(p.y - 5).toFixed(1)}" fill="#e9f2f6" font-size="9" text-anchor="${anchorEnd ? 'end' : 'start'}">${esc(p.label)}</text>`;
   });
   out += `<circle cx="${C}" cy="${C}" r="4.5" fill="#e9f2f6" stroke="#38c6da" stroke-width="2"/>`;
   if (!model.pts.length)
