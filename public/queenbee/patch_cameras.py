@@ -20,8 +20,10 @@ a discovered camera.
 
 Camera filter: --only-file names a text file with one camera name
 per line (blank lines and lines starting with # are ignored). An
-entry matches a camera when it equals, case-insensitively, either
-the camera's stream (url) name or its caption/nickname. When the
+entry matches a camera when it equals either the camera's stream
+(url) name or its caption/nickname, compared with case folded and
+all non-alphanumerics stripped, so "Boat 1", "boat_1" and "boat1"
+are all the same name. When the
 file is missing or has no entries, every discovered camera is
 patched, as before. When it has entries but none match, the run
 stops with exit code 5 and names the file and what it found, so a
@@ -141,17 +143,23 @@ def load_allowlist(path):
     return entries or None
 
 
+def match_key(name):
+    """Comparison key for filter matching: case folded, with every
+    non-alphanumeric stripped, so spacing and punctuation never
+    matter ("Boat 1", "boat_1" and "boat1" are the same key)."""
+    return re.sub(r"[^a-z0-9]+", "", str(name).lower())
+
+
 def filter_cameras(cams, entries):
     """Keep only cameras whose url name or caption matches an entry.
 
-    Matching is case-insensitive and punctuation-insensitive, so
-    "Living Room Cam", "living room cam" and "living_room_cam" all
-    match the same camera.
+    Matching ignores case, spaces and punctuation entirely, so
+    "Boat 1", "boat_1" and "boat1" all match the same camera.
     """
-    wanted = {normalize(e) for e in entries}
+    wanted = {match_key(e) for e in entries}
     return [(url_name, cap) for url_name, cap in cams
-            if normalize(url_name) in wanted
-            or normalize(cap) in wanted]
+            if match_key(url_name) in wanted
+            or match_key(cap) in wanted]
 
 
 def fetch(url, timeout=4):
