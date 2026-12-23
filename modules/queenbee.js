@@ -30,7 +30,7 @@ const MAX_FILE_ROWS = 2500; // ~7 days at a 4-minute cadence, plus slack
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 
 function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel,
-                          pushSender, nowFn, vapidSubject, disablePushTimer }) {
+                          passwordLevel, pushSender, nowFn, vapidSubject, disablePushTimer }) {
   const now = typeof nowFn === 'function' ? nowFn : () => Date.now();
   const router = express.Router();
   const pushToken = process.env.QUEENBEE_PUSH_TOKEN || reportToken || '';
@@ -642,8 +642,81 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     return res.status(400).json({ error: 'Unknown command type' });
   });
 
+  // ---- Docs page WiFi passwords -----------------------------------
+  // The two boat WiFi passwords live in the same meta store as the
+  // VAPID keys ('wifi_pw_24' / 'wifi_pw_5g'). They are never in the
+  // served HTML or any client script: the Docs page renders blanked
+  // dots, and the values cross the wire only in the reveal response.
+  // Setting them needs a manager session; revealing them needs a
+  // manager session AND the manager password again, rate-limited to
+  // 5 attempts per 10 minutes per session. The Pi push token is never
+  // accepted here (these routes sit behind the hub sign-in and check
+  // the session level explicitly).
+  function isManager(req) {
+    return typeof sessionLevel === 'function' && sessionLevel(req) === 'manager';
+  }
+  const revealAttempts = new Map(); // session key -> [timestamps]
+  function revealAttemptAllowed(req) {
+    const raw = String((req.headers && req.headers.cookie) || 'nosession');
+    const key = crypto.createHash('sha256').update(raw).digest('hex');
+    const t = now();
+    const arr = (revealAttempts.get(key) || []).filter(x => t - x < 10 * 60 * 1000);
+    if (arr.length >= 5) { revealAttempts.set(key, arr); return false; }
+    arr.push(t);
+    revealAttempts.set(key, arr);
+    return true;
+  }
+  router.get('/api/docs/passwords-status', async (req, res) => {
+    try {
+      await ready;
+      const v24 = await pushStore.getMeta('wifi_pw_24');
+      const v5g = await pushStore.getMeta('wifi_pw_5g');
+      res.json({ set24: typeof v24 === 'string' && v24.length > 0,
+                 set5g: typeof v5g === 'string' && v5g.length > 0 });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.post('/api/docs/set-passwords', async (req, res) => {
+    if (!isManager(req)) return res.status(403).json({ error: 'Manager sign-in required' });
+    try {
+      await ready;
+      const body = req.body || {};
+      const clean = v => {
+        if (v === undefined) return undefined; // leave unchanged
+        if (v === null || v === '') return null; // clear
+        if (typeof v !== 'string' || v.length > 200) return false;
+        return v;
+      };
+      const v24 = clean(body.queenbee2);
+      const v5g = clean(body.queenbee2_5g);
+      if (v24 === false || v5g === false) {
+        return res.status(400).json({ error: 'Passwords must be strings of at most 200 characters' });
+      }
+      if (v24 !== undefined) await pushStore.setMeta('wifi_pw_24', v24);
+      if (v5g !== undefined) await pushStore.setMeta('wifi_pw_5g', v5g);
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.post('/api/docs/reveal', async (req, res) => {
+    if (!isManager(req)) return res.status(403).json({ error: 'Manager sign-in required' });
+    if (!revealAttemptAllowed(req)) {
+      return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+    }
+    const pw = req.body && req.body.password;
+    if (typeof passwordLevel !== 'function' || passwordLevel(pw) !== 'manager') {
+      return res.status(403).json({ error: 'That password did not match' });
+    }
+    try {
+      await ready;
+      const v24 = await pushStore.getMeta('wifi_pw_24');
+      const v5g = await pushStore.getMeta('wifi_pw_5g');
+      res.json({ queenbee2: typeof v24 === 'string' ? v24 : null,
+                 queenbee2_5g: typeof v5g === 'string' ? v5g : null });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   router.get('/alerts', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'alerts.html')));
   router.get('/system', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'system.html')));
+  router.get('/docs', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'docs.html')));
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
 

@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Queen Bee - Documentation</title>
+<style>
+  :root{
+    --bg:#081420; --panel:#0d2133; --panel2:#0a1a29; --border:#1c3d57;
+    --text:#e9f2f6; --muted:#7fa3b5; --cyan:#38c6da; --green:#3ddc84;
+    --amber:#f0a832; --red:#ff6b5e; --gold:#c9a86a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--bg); color:var(--text);
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh; padding:14px;}
+  .wrap{max-width:1060px; margin:0 auto;}
+  header{display:flex; align-items:center; gap:12px; padding:6px 2px 4px;}
+  .logo{height:62px; width:auto; display:block;}
+  .subtitle{font-size:10px; letter-spacing:2.5px; color:var(--muted); margin-top:5px; font-weight:700;}
+  .spacer{flex:1;}
+  .home{color:var(--muted); font-size:12px; letter-spacing:1.5px; text-decoration:none; font-weight:700;
+    background:none; border:none; cursor:pointer; font-family:inherit;}
+  .updated{font-size:12px; color:var(--muted); letter-spacing:1px; margin:6px 2px 14px;}
+  .updated b{color:var(--green);}
+  .updated.stale b{color:var(--amber);}
+  .banner{display:none; border:1px solid #6b5518; background:#241c08; color:var(--amber);
+    border-radius:10px; padding:12px 16px; font-size:13.5px; margin-bottom:14px; line-height:1.5;}
+  .banner.show{display:block;}
+
+  /* ---------- status strip ---------- */
+  .strip{position:sticky; top:0; z-index:5; display:flex; gap:6px; flex-wrap:wrap;
+    background:var(--panel2); border:1px solid var(--border); border-radius:10px;
+    padding:8px 10px; margin-bottom:12px;}
+  .strip .cell{flex:1; min-width:96px; text-align:center; padding:2px 4px;}
+  .strip .lab{font-size:8.5px; letter-spacing:1.8px; color:var(--muted); font-weight:700;}
+  .strip .val{font-size:13.5px; font-weight:800; margin-top:2px; white-space:nowrap;}
+  .val.ok{color:var(--green);} .val.warn{color:var(--amber);}
+  .val.bad{color:var(--red);} .val.mut{color:var(--muted); font-weight:600;}
+  .val.nav{color:var(--cyan);}
+
+  .grid{display:grid; gap:12px; grid-template-columns:repeat(3,1fr);}
+  .grid2{display:grid; gap:12px; grid-template-columns:repeat(2,1fr);}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:14px; padding:16px;}
+  .card h3{font-size:10.5px; letter-spacing:2px; color:var(--muted); font-weight:700; margin-bottom:6px;}
+  .big{font-size:40px; font-weight:800;}
+  .unit{font-size:19px; color:var(--muted); font-weight:600;}
+  .sub{font-size:12.5px; color:var(--muted); margin-top:5px; line-height:1.55;}
+  .sub b{color:var(--text); font-weight:600;}
+  .ok{color:var(--green); font-weight:700; letter-spacing:1px; font-size:12px;}
+  .gauge{display:block; margin:2px auto 0; width:100%; height:auto;}
+  .gauge-sm{max-width:185px;} .gauge-lg{max-width:235px;}
+  .gauge-val{text-align:center; font-size:29px; font-weight:800; margin-top:-16px;}
+  .gauge-lab{text-align:center; font-size:10.5px; letter-spacing:2px; color:var(--muted); margin-top:2px;}
+  .off{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:600;}
+  .badge-demo{display:inline-block; font-size:9.5px; letter-spacing:1.5px;
+    font-weight:700; color:var(--amber); border:1px solid #6b5518;
+    background:#241c08; border-radius:12px; padding:3px 9px; margin-left:8px;
+    vertical-align:2px;}
+  .temps{display:grid; gap:12px; grid-template-columns:repeat(3,1fr); margin-top:12px;}
+  .temp{display:flex; align-items:center; gap:11px; padding:13px 16px;}
+  .temp .lab{font-size:10px; letter-spacing:2px; color:var(--muted); font-weight:700;}
+  .temp .val{font-size:23px; font-weight:800;}
+  .temp .rh{margin-left:auto; font-size:11.5px; color:var(--muted);}
+  .wide{grid-column:1 / -1;}
+  .tide-head{display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; margin-top:8px;}
+  .tide-head .h{font-size:22px; font-weight:800;}
+  .tide-head .dir{color:var(--cyan); font-weight:700;}
+  .tide-head .next{margin-left:auto; color:var(--amber); font-size:13px; font-weight:700;}
+  .posline{font-size:13px; color:var(--muted); margin-top:8px; line-height:1.6;}
+  .posline b{color:var(--text);}
+  .foot-note{font-size:10px; letter-spacing:1.5px; color:var(--muted); margin-top:6px;}
+
+  /* ---------- tanks ---------- */
+  .tank{margin-top:11px;}
+  .tank .trow{display:flex; align-items:baseline; gap:10px;}
+  .tank .tlab{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700; flex:1;}
+  .tank .tpct{font-size:19px; font-weight:800;}
+  .tank .bar{height:12px; border-radius:6px; background:#12293d; margin-top:5px; overflow:hidden;}
+  .tank .fill{height:100%; border-radius:6px; background:var(--cyan);}
+  .tank .fill.good{background:var(--green);} .tank .fill.warn{background:var(--amber);}
+  .tank .fill.bad{background:var(--red);}
+
+  /* ---------- engines ---------- */
+  .eng-group{margin-top:6px;}
+  .eng-group + .eng-group{margin-top:16px; border-top:1px solid #12293d; padding-top:14px;}
+  .eng-head{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap;}
+  .eng-name{font-size:13px; letter-spacing:2px; font-weight:800; color:var(--gold);}
+  .eng-rpm{font-size:30px; font-weight:800;}
+  .eng-rpm .unit{font-size:14px;}
+  .eng-stats{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:9px;}
+  .eng-stat{background:var(--panel2); border:1px solid #12293d; border-radius:9px; padding:8px 10px;}
+  .eng-stat .lab{font-size:8.5px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .eng-stat .v{font-size:16.5px; font-weight:800; margin-top:2px;}
+  .eng-gauges{display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px;}
+  .eng-gcell{flex:1 1 118px; min-width:108px;}
+  .eng-gcell.main{flex:1.5 1 180px; min-width:170px;}
+  .eng-gcell .gauge{max-width:148px;}
+  .eng-gcell.main .gauge{max-width:235px;}
+  .eng-gcell .gauge-val{font-size:20px; margin-top:-12px;}
+  .eng-gcell.main .gauge-val{font-size:29px; margin-top:-16px;}
+
+  /* ---------- history & events ---------- */
+  .hist-axis{display:flex; justify-content:space-between; font-size:10px;
+    color:var(--muted); letter-spacing:1px; margin-top:4px;}
+  .ev-row{display:flex; gap:11px; padding:8px 2px; border-bottom:1px solid #12293d; align-items:baseline;}
+  .ev-dot{width:8px; height:8px; border-radius:50%; flex:none; position:relative; top:-1px;}
+  .ev-time{font-size:11.5px; color:var(--muted); white-space:nowrap; min-width:118px;}
+  .ev-text{font-size:13.5px; font-weight:600;}
+  .ev-empty{color:var(--muted); font-size:13px; padding:14px 0 6px;}
+
+  .alarm-banner{display:none; border:1px solid var(--red); background:#330d0a; color:var(--red);
+    border-radius:10px; padding:12px 16px; font-size:15px; font-weight:800; letter-spacing:1.5px;
+    margin-top:12px; text-align:center;}
+  .alarm-banner.show{display:block;}
+  .alerts-banner{display:none; background:#4a3208; border:1px solid var(--amber);
+    color:#ffe9c4; border-radius:12px; padding:12px 16px; margin:12px 0;
+    font-size:13.5px; font-weight:700; letter-spacing:1px; text-align:center; line-height:1.7;}
+  .alerts-banner.show{display:block;}
+  .al-field{display:flex; justify-content:space-between; align-items:center; gap:12px;
+    padding:7px 0; border-bottom:1px solid #12293d; font-size:11px;
+    letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .al-field input{width:104px; padding:8px 10px; border-radius:8px; text-align:right;
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    font-size:14px; font-weight:700;}
+  .pow-grand{margin-top:14px; font-size:18px; font-weight:800; letter-spacing:1px;}
+  .al-field select{width:158px; padding:8px 10px; border-radius:8px;
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    font-size:13px; font-weight:700;}
+  .energy-row{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;}
+  .energy-fig{flex:1; min-width:104px; background:var(--panel2);
+    border:1px solid var(--border); border-radius:10px; padding:10px 12px; text-align:center;}
+  .energy-fig .lab{font-size:9px; letter-spacing:1.8px; color:var(--muted); font-weight:700;}
+  .energy-fig .v{font-size:17px; font-weight:800; margin-top:3px;}
+  .energy-fig .unit{font-size:11px; color:var(--muted); font-weight:600;}
+  .energy-fig.sel{border-color:var(--gold);}
+  .energy-fig.sel .v{font-size:23px; color:var(--gold);}
+  .energy-trend{width:100%; display:block; margin-top:12px;}
+  .pi-line{font-size:11px; letter-spacing:1.5px; color:var(--muted);
+    font-weight:600; padding:0 4px 10px;}
+  .sharebar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0 0 2px;}
+  .share-info{font-size:12.5px; color:var(--muted); word-break:break-all;}
+  .share-note{font-size:11px; color:var(--muted); margin:0 0 10px;}
+  a.pi-line{display:block; text-decoration:none;}
+  a.pi-line:hover{color:var(--cyan);}
+
+  #movedStatus{color:var(--muted);}
+  #movedStatus.armed{color:var(--green);}
+  #movedStatus.alarm{color:var(--red);}
+
+  .anchor-plot{width:100%; max-width:250px; display:block; margin:4px auto;}
+  .anchor-controls{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px;}
+  .anchor-controls label{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .anchor-controls input{width:86px; background:var(--panel2); border:1px solid var(--border);
+    color:var(--text); border-radius:8px; padding:8px 10px; font-size:14px; margin-left:6px;}
+  .ctl-btn{background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    padding:9px 16px; border-radius:8px; font-weight:700; letter-spacing:1.5px; font-size:12px; cursor:pointer;}
+  .ctl-btn.arm{border-color:var(--green); color:var(--green);}
+  .ctl-btn:disabled{opacity:.45; cursor:default;}
+  .cmd-status{font-size:12.5px; color:var(--amber); margin-top:9px; min-height:16px; line-height:1.5;}
+  .ais-plot{width:100%; max-width:340px; display:block; margin:6px auto 2px;}
+  .ais-table{width:100%; border-collapse:collapse; margin-top:10px; font-size:13px;}
+  .ais-table th{font-size:10px; letter-spacing:1.5px; color:var(--muted); font-weight:700;
+    text-align:left; padding:4px 8px;}
+  .ais-table td{padding:6px 8px; border-top:1px solid var(--border); vertical-align:top;}
+  .ais-table th.num, .ais-table td.num{text-align:right; white-space:nowrap;}
+  .ais-table .tname{font-weight:700;}
+  .ais-table .tsub{font-size:11px; color:var(--muted);}
+  @media (max-width:900px){ .grid{grid-template-columns:repeat(2,1fr);} }
+  @media (max-width:560px){
+    body{padding:10px;}
+    .grid{grid-template-columns:1fr 1fr;}
+    .grid2{grid-template-columns:1fr;}
+    .temps{grid-template-columns:1fr;}
+    .big{font-size:32px;}
+    .strip .cell{min-width:30%;}
+    .eng-stats{grid-template-columns:repeat(2,1fr);}
+    .ev-time{min-width:96px;}
+  }
+  /* ---------- page tabs + quick jump bar ---------- */
+  .pagetabs{display:flex; gap:8px; margin-left:16px; flex-wrap:wrap;}
+  .ptab{padding:8px 16px; border-radius:9px; border:1px solid var(--border);
+    color:var(--muted); font-size:11px; letter-spacing:2px; font-weight:700;
+    text-decoration:none; background:var(--panel2);}
+  .ptab.active{color:var(--gold); border-color:var(--gold); background:var(--panel);}
+  .topsticky{position:sticky; top:0; z-index:6;}
+  .topsticky .strip{position:static; margin-bottom:8px;}
+  .jumpbar{display:flex; gap:4px; flex-wrap:wrap; background:var(--panel2);
+    border:1px solid var(--border); border-radius:10px; padding:6px 8px;}
+  .jumpbar a{color:var(--cyan); text-decoration:none; font-size:10.5px;
+    letter-spacing:1.5px; font-weight:700; padding:5px 9px; border-radius:7px;}
+  .jumpbar a:hover{background:var(--panel);}
+  .jumpbar a.alerts-link{color:var(--gold);}
+  [id^="sec-"]{scroll-margin-top:170px;}
+  html{scroll-behavior:smooth;}
+
+  /* ---------- docs page ---------- */
+  .doc-table{width:100%; border-collapse:collapse; font-size:13px;}
+  .doc-table th{text-align:left; font-size:10px; letter-spacing:1.8px;
+    color:var(--muted); padding:6px 8px; border-bottom:1px solid var(--border);}
+  .doc-table td{padding:8px; border-bottom:1px solid #12293d; vertical-align:top; line-height:1.45;}
+  .doc-table td.name{font-weight:700; white-space:nowrap;}
+  .doc-table td.addr{font-weight:700; white-space:nowrap; color:var(--cyan);}
+  .doc-table tr.planned td{color:var(--muted);}
+  .doc-p{font-size:13.5px; line-height:1.6; color:var(--text);}
+  .pw-row{display:flex; align-items:center; gap:12px; flex-wrap:wrap;}
+  .pw-dots{font-size:15px; letter-spacing:3px; font-weight:700;}
+  .pw-val{font-size:14px; font-weight:700; color:var(--gold); word-break:break-all;}
+  .pw-form{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px;}
+  .pw-form input{padding:8px 10px; border-radius:8px; background:var(--panel2);
+    border:1px solid var(--border); color:var(--text); font-size:13px; font-weight:600;}
+  .pw-msg{font-size:12px; color:var(--muted); margin-top:8px; min-height:15px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <img class="logo" src="/queenbee/logo.png" alt="Queen Bee 2">
+      <p class="subtitle">DOCUMENTATION &middot; HOW THE BOAT'S SYSTEMS FIT TOGETHER</p>
+    </div>
+    <nav class="pagetabs">
+      <a class="ptab" href="/queenbee">MONITOR</a>
+      <a class="ptab" href="/queenbee/alerts">ALERTS</a>
+      <a class="ptab" href="/queenbee/system">SYSTEM</a>
+      <a class="ptab active" href="/queenbee/docs">DOCS</a>
+    </nav>
+    <div class="spacer"></div>
+    <a class="home" href="/">HOME</a>
+  </header>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>EQUIPMENT AND DATA FLOW</h3>
+      <table class="doc-table">
+        <thead><tr><th>EQUIPMENT</th><th>WHAT IT FEEDS</th><th>TO</th><th>INTERVAL</th></tr></thead>
+        <tbody>
+      <tr><td class="name">Victron Cerbo GX</td><td>House battery shunt (state of charge, volts, amps), IP22 charger output, starter battery voltage, AC/shore input state</td><td>The Pi, over MQTT on the boat network</td><td>Continuous</td></tr>
+      <tr><td class="name">Quark-elec A032 gateway</td><td>GPS position, speed and heading, and depth, from the boat's NMEA 0183 network</td><td>The Pi (192.168.33.12, TCP port 2000)</td><td>Continuous stream</td></tr>
+      <tr><td class="name">Quark-elec A051T AIS receiver</td><td>AIS targets</td><td>The Pi (192.168.33.11, TCP port 2000)</td><td>Continuous; targets expire after 15 minutes without an update</td></tr>
+      <tr><td class="name">Quark-elec A031 multiplexer</td><td>Combines the NMEA feeds on the boat network</td><td>The boat network (192.168.33.10)</td><td>Continuous</td></tr>
+      <tr><td class="name">Raspberry Pi 5, qbeepi</td><td>Runs the collector, the boat dashboard (port 8080) and the hub push. Writes the boat's state file as data arrives</td><td>captain.spurling.net</td><td>Pushes a snapshot every 3 minutes; checks the hub for commands every 15 seconds and pushes at once when a refresh or command arrives</td></tr>
+      <tr><td class="name">MikroTik router</td><td>The boat LAN and the marina WiFi uplink. DHCP pool .150 to .200 for visiting devices; fixed gear uses the static addresses in the network map below</td><td>Every device aboard (192.168.33.1)</td><td>Always on</td></tr>
+      <tr><td class="name">WavLink access point</td><td>The boat WiFi networks QueenBee2 and QueenBee2_5G</td><td>Crew and guests aboard (192.168.33.2)</td><td>Always on</td></tr>
+      <tr><td class="name">Wyze cameras</td><td>Camera streams, through the wyze-bridge running on the Pi (port 5080)</td><td>The Pi dashboard (static .150 to .155)</td><td>Continuous streams on request</td></tr>
+      <tr><td class="name">Weather</td><td>Open-Meteo for the GPS position, including wave height and period</td><td>Fetched by the Pi</td><td>Every 30 minutes</td></tr>
+      <tr><td class="name">Tides</td><td>NOAA Broad Creek predictions</td><td>Fetched and cached by the Pi</td><td>Fetched by the Pi</td></tr>
+      <tr><td class="name">Anchor watch</td><td>GPS position sampled while armed; the track is kept to 200 points</td><td>The Pi</td><td>About every 60 seconds while armed</td></tr>
+      <tr><td class="name">Battery history</td><td>House bank samples</td><td>The Pi state file</td><td>Every 5 minutes; 24 hours kept</td></tr>
+      <tr><td class="name">Energy</td><td>Shore power kWh, counted continuously by the PZEM modules; the Pi totals it by day, week and month</td><td>The Pi (energy log)</td><td>Continuous counting</td></tr>
+      <tr><td class="name">Alerts</td><td>Limit checks evaluated on the Pi as data arrives. Push notifications are sent by the hub when a snapshot arrives; the hub's Pi-offline check runs every 5 minutes against a 15 minute threshold</td><td>The Pi, then the hub</td><td>As data arrives</td></tr>
+      <tr class="planned"><td class="name">ESP32 sensor nodes (planned)</td><td>Engine room temperature probe; salon and stateroom temperature and humidity</td><td>The Pi, over the boat WiFi</td><td>Planned</td></tr>
+      <tr class="planned"><td class="name">PZEM-004T shore power monitors (planned)</td><td>Per-leg shore volts, amps, watts and kWh, one module per leg, read by the salon ESP32</td><td>The Pi, through the salon ESP32</td><td>Planned</td></tr>
+        </tbody>
+      </table>
+      <div class="foot-note">PLANNED ITEMS ARE SHOWN MUTED &middot; THEY ARE NOT INSTALLED YET</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>NETWORK MAP &middot; 192.168.33.0/24</h3>
+      <table class="doc-table">
+        <thead><tr><th>DEVICE</th><th>ADDRESS</th></tr></thead>
+        <tbody>
+      <tr><td class="name">MikroTik router</td><td class="addr">192.168.33.1</td></tr>
+      <tr><td class="name">WavLink access point</td><td class="addr">192.168.33.2</td></tr>
+      <tr><td class="name">Quark-elec A031 multiplexer</td><td class="addr">192.168.33.10</td></tr>
+      <tr><td class="name">Quark-elec A051T AIS receiver</td><td class="addr">192.168.33.11</td></tr>
+      <tr><td class="name">Quark-elec A032 gateway</td><td class="addr">192.168.33.12</td></tr>
+      <tr><td class="name">Cerbo GX, WiFi</td><td class="addr">192.168.33.13</td></tr>
+      <tr><td class="name">Cerbo GX, Ethernet</td><td class="addr">192.168.33.14</td></tr>
+      <tr><td class="name">Raspberry Pi 5, qbeepi (static)</td><td class="addr">192.168.33.15</td></tr>
+      <tr><td class="name">Wyze cameras (static)</td><td class="addr">192.168.33.150 to .155</td></tr>
+      <tr><td class="name">DHCP pool, visiting devices</td><td class="addr">192.168.33.150 to .200</td></tr>
+      <tr><td class="name">Boat WiFi networks</td><td class="addr">QueenBee2 &middot; QueenBee2_5G</td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:14px">
+        <div class="pw-row">
+          <span style="font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700">QUEENBEE2 PASSWORD</span>
+          <span class="pw-dots" id="pw24">&bull;&bull;&bull;&bull;&bull;&bull;</span>
+          <span class="pw-val" id="pwVal24"></span>
+        </div>
+        <div class="pw-row" style="margin-top:8px">
+          <span style="font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700">QUEENBEE2_5G PASSWORD</span>
+          <span class="pw-dots" id="pw5g">&bull;&bull;&bull;&bull;&bull;&bull;</span>
+          <span class="pw-val" id="pwVal5g"></span>
+        </div>
+        <div class="pw-row" style="margin-top:12px">
+          <button class="ctl-btn" id="pwShowBtn" type="button">SHOW PASSWORDS</button>
+          <button class="ctl-btn" id="pwHideBtn" type="button" style="display:none">HIDE</button>
+        </div>
+        <div class="pw-form" id="pwPrompt" style="display:none">
+          <input id="pwInput" type="password" placeholder="Site password again" autocomplete="current-password">
+          <button class="ctl-btn" id="pwRevealBtn" type="button">REVEAL</button>
+        </div>
+        <div class="pw-msg" id="pwMsg"></div>
+        <div class="foot-note">THE PASSWORDS ARE STORED ON THE HUB, NEVER IN THIS PAGE &middot; SHOWING THEM ASKS FOR THE SITE PASSWORD AGAIN AND HIDES THEM AFTER 60 SECONDS</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>SET NETWORK PASSWORDS</h3>
+      <div class="pw-form">
+        <input id="pwSet24" type="password" placeholder="QueenBee2 password" autocomplete="new-password">
+        <input id="pwSet5g" type="password" placeholder="QueenBee2_5G password" autocomplete="new-password">
+        <button class="ctl-btn" id="pwSetBtn" type="button">SAVE</button>
+      </div>
+      <div class="pw-msg" id="pwSetMsg"></div>
+      <div class="foot-note">MANAGER SIGN-IN ONLY &middot; LEAVE A FIELD BLANK TO KEEP ITS CURRENT VALUE</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>HOW THE PIECES TALK</h3>
+      <p class="doc-p">The sensors and gateways aboard feed the Raspberry Pi over the boat's own network, and the Pi is the only device that talks to this website: it pushes the boat's readings out to captain.spurling.net every few minutes. The site never reaches into the boat. Anything the site asks for, an anchor command, new alert limits, a refresh, waits here until the Pi checks in and picks it up, which it does every 15 seconds.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let pwHideTimer = null;
+
+async function loadPwStatus(){
+  try {
+    const r = await fetch('/queenbee/api/docs/passwords-status', { credentials: 'same-origin' });
+    if (!r.ok) return;
+    const st = await r.json();
+    const anySet = st.set24 || st.set5g;
+    $('pwShowBtn').disabled = !anySet;
+    if (!st.set24) $('pw24').innerHTML = '<span class="off">NOT SET</span>';
+    if (!st.set5g) $('pw5g').innerHTML = '<span class="off">NOT SET</span>';
+  } catch (e) { /* leave the defaults */ }
+}
+
+function hidePasswords(){
+  if (pwHideTimer){ clearTimeout(pwHideTimer); pwHideTimer = null; }
+  $('pw24').innerHTML = '\u2022\u2022\u2022\u2022\u2022\u2022';
+  $('pw5g').innerHTML = '\u2022\u2022\u2022\u2022\u2022\u2022';
+  $('pwVal24').textContent = '';
+  $('pwVal5g').textContent = '';
+  $('pwShowBtn').style.display = '';
+  $('pwHideBtn').style.display = 'none';
+  $('pwPrompt').style.display = 'none';
+  loadPwStatus();
+}
+
+$('pwShowBtn').addEventListener('click', () => {
+  $('pwPrompt').style.display = '';
+  $('pwMsg').textContent = '';
+  $('pwInput').value = '';
+  $('pwInput').focus();
+});
+$('pwHideBtn').addEventListener('click', hidePasswords);
+$('pwRevealBtn').addEventListener('click', async () => {
+  const msg = $('pwMsg');
+  msg.textContent = 'Checking\u2026';
+  try {
+    const r = await fetch('/queenbee/api/docs/reveal', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: $('pwInput').value }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { msg.textContent = data.error || ('HTTP ' + r.status); return; }
+    $('pwInput').value = '';
+    $('pwPrompt').style.display = 'none';
+    $('pw24').style.display = 'none';
+    $('pw5g').style.display = 'none';
+    $('pwVal24').textContent = data.queenbee2 || '';
+    $('pwVal5g').textContent = data.queenbee2_5g || '';
+    if (!data.queenbee2) $('pw24').style.display = '';
+    if (!data.queenbee2_5g) $('pw5g').style.display = '';
+    $('pwShowBtn').style.display = 'none';
+    $('pwHideBtn').style.display = '';
+    msg.textContent = 'Passwords hide again automatically after 60 seconds.';
+    if (pwHideTimer) clearTimeout(pwHideTimer);
+    pwHideTimer = setTimeout(() => {
+      $('pw24').style.display = '';
+      $('pw5g').style.display = '';
+      hidePasswords();
+    }, 60000);
+  } catch (e) { msg.textContent = 'Could not reach the hub: ' + e.message; }
+});
+
+$('pwSetBtn').addEventListener('click', async () => {
+  const msg = $('pwSetMsg');
+  const body = {};
+  if ($('pwSet24').value) body.queenbee2 = $('pwSet24').value;
+  if ($('pwSet5g').value) body.queenbee2_5g = $('pwSet5g').value;
+  if (!Object.keys(body).length) { msg.textContent = 'Type at least one password first.'; return; }
+  msg.textContent = 'Saving\u2026';
+  try {
+    const r = await fetch('/queenbee/api/docs/set-passwords', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { msg.textContent = data.error || ('HTTP ' + r.status); return; }
+    $('pwSet24').value = '';
+    $('pwSet5g').value = '';
+    msg.textContent = 'Saved.';
+    loadPwStatus();
+  } catch (e) { msg.textContent = 'Could not reach the hub: ' + e.message; }
+});
+
+loadPwStatus();
+</script>
+</body>
+</html>

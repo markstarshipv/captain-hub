@@ -203,6 +203,7 @@ const deps = name => ({
   requireAuth,
   reportToken: REPORT_TOKEN,
   sessionLevel,
+  passwordLevel,
 });
 
 // ---------------- programs ----------------
