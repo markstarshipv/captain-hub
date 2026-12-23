@@ -64,6 +64,7 @@
   .ctl-btn.arm{border-color:var(--green); color:var(--green);}
   .ctl-btn:disabled{opacity:.45; cursor:default;}
   .cmd-status{font-size:12.5px; color:var(--amber); margin-top:9px; min-height:16px; line-height:1.5;}
+  .ais-plot{width:100%; max-width:340px; display:block; margin:6px auto 2px;}
   .ais-table{width:100%; border-collapse:collapse; margin-top:10px; font-size:13px;}
   .ais-table th{font-size:10px; letter-spacing:1.5px; color:var(--muted); font-weight:700;
     text-align:left; padding:4px 8px;}
@@ -128,6 +129,24 @@
   </div>
 
   <div class="grid" style="margin-top:12px">
+    <div class="card">
+      <h3>DEPTH</h3>
+      <div class="big"><span id="depthVal">&ndash;</span><span class="unit"> ft</span></div>
+      <div class="sub">Below the sounder. A dash means the sounder is off.</div>
+    </div>
+    <div class="card" style="grid-column:span 2">
+      <h3>WEATHER</h3>
+      <div class="tide-head" style="margin-top:2px">
+        <span class="h" id="wxCond">&ndash;</span>
+        <span class="next" id="wxTemp"></span>
+      </div>
+      <div class="sub" id="wxDetail">No weather reported yet.</div>
+      <div class="sub" id="wxCabin" style="display:none"></div>
+      <div class="foot-note">OPEN-METEO AT THE BOAT'S GPS POSITION &middot; REFRESHED EVERY 30 MIN</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
     <div class="card wide">
       <h3 style="margin:0">TIDE / <span id="tideStation">BROAD CREEK</span></h3>
       <div class="tide-head">
@@ -160,6 +179,7 @@
   <div class="grid" style="margin-top:12px">
     <div class="card wide">
       <h3 style="margin:0">AIS TARGETS</h3>
+      <svg class="ais-plot" id="aisPlot" viewBox="0 0 300 300" role="img" aria-label="AIS target plot"></svg>
       <div class="posline" id="aisEmpty">No AIS targets reported.</div>
       <table class="ais-table" id="aisTable" style="display:none">
         <thead><tr>
@@ -294,6 +314,10 @@ async function load(){
     if (s.network) bits.push('Network <b>' + String(s.network).toUpperCase() + '</b>');
     document.getElementById('posLine').innerHTML = bits.join(' &middot; ');
 
+    const dv = document.getElementById('depthVal');
+    if (dv) dv.textContent = (typeof s.depthFt === 'number') ? s.depthFt.toFixed(1) : '–';
+
+    renderWeather(s);
     renderAnchor(s, data);
     renderAis(s);
   } catch (e) {
@@ -335,6 +359,108 @@ function renderAnchor(s, data){
   }
 }
 
+function compass(deg){
+  if (typeof deg !== 'number' || !isFinite(deg)) return '';
+  const pts = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  return pts[Math.round(deg / 22.5) % 16];
+}
+function renderWeather(s){
+  const cond = document.getElementById('wxCond');
+  if (!cond) return;
+  const temp = document.getElementById('wxTemp');
+  const detail = document.getElementById('wxDetail');
+  const cabin = document.getElementById('wxCabin');
+  const w = (s.weather && typeof s.weather === 'object') ? s.weather : null;
+  if (!w) {
+    cond.textContent = '–';
+    temp.textContent = '';
+    detail.textContent = 'No weather reported yet.';
+  } else {
+    cond.textContent = w.conditions || '–';
+    temp.textContent = (typeof w.tempF === 'number')
+      ? Math.round(w.tempF) + '°F' + (typeof w.feelsF === 'number' ? ' · FEELS ' + Math.round(w.feelsF) + '°F' : '')
+      : '';
+    const bits = [];
+    if (typeof w.windMph === 'number')
+      bits.push('Wind <b>' + compass(w.windDirDeg) + ' ' + Math.round(w.windMph) + ' mph</b>' +
+        (typeof w.gustMph === 'number' ? ', gusts ' + Math.round(w.gustMph) : ''));
+    if (typeof w.pressureInHg === 'number')
+      bits.push('Pressure <b>' + w.pressureInHg.toFixed(2) + ' inHg</b>');
+    if (typeof w.humidityPct === 'number')
+      bits.push('Humidity <b>' + Math.round(w.humidityPct) + '%</b>');
+    if (typeof w.waveFt === 'number')
+      bits.push('Waves <b>' + w.waveFt.toFixed(1) + ' ft</b>' +
+        (typeof w.wavePeriodSec === 'number' ? ' / ' + w.wavePeriodSec.toFixed(0) + ' s' : ''));
+    detail.innerHTML = bits.join(' &middot; ');
+  }
+  // BME280 cabin node (ESP32): barometric pressure and altitude ride in
+  // the temps object as pressureInHg / altitudeFt when the node is live.
+  const t = s.temps || {};
+  const cb = [];
+  if (typeof t.pressureInHg === 'number') cb.push('BAROMETER ' + t.pressureInHg.toFixed(2) + ' INHG');
+  if (typeof t.altitudeFt === 'number') cb.push('ALTITUDE ' + Math.round(t.altitudeFt) + ' FT');
+  if (cb.length) {
+    cabin.textContent = 'CABIN SENSOR (BME280) · ' + cb.join(' · ');
+    cabin.style.display = '';
+  } else {
+    cabin.style.display = 'none';
+  }
+}
+
+/* ---------- AIS plot (own boat centered, north up) ---------- */
+const PLOT_SCALES = [1, 3, 6, 12, 24]; // nm; outer ring takes the first that fits
+function aisPlotModel(rows){
+  const C = 150, R = 128;
+  const pos = rows.filter(r => r.rb);
+  let scale = 24;
+  if (pos.length) {
+    const far = Math.max.apply(null, pos.map(r => r.rb.nm));
+    scale = PLOT_SCALES.find(sc => sc * 1.02 >= far) || 24;
+  }
+  const pts = pos.map(({ t, rb }) => {
+    const rr = Math.min(rb.nm, scale) / scale * R;
+    const rad = rb.brg * Math.PI / 180;
+    const x = C + rr * Math.sin(rad), y = C - rr * Math.cos(rad);
+    let vx = null, vy = null;
+    if (typeof t.cogDeg === 'number' && typeof t.sogKn === 'number' && t.sogKn >= 0.5) {
+      // Course vector: 6 minutes of travel at SOG, drawn to plot scale.
+      const vLen = Math.min(t.sogKn * 0.1 / scale * R, R);
+      const crad = t.cogDeg * Math.PI / 180;
+      vx = x + vLen * Math.sin(crad);
+      vy = y - vLen * Math.cos(crad);
+    }
+    const nm = t.name || String(t.mmsi);
+    return { x, y, vx, vy,
+      label: (nm.length > 16 ? nm.slice(0, 16) : nm) +
+        (typeof t.sogKn === 'number' ? ' ' + t.sogKn.toFixed(1) + ' kn' : '') };
+  });
+  return { scale, pts };
+}
+function drawAisPlot(el, model){
+  if (!el) return;
+  const C = 150, R = 128;
+  let out = '';
+  [R / 3, 2 * R / 3, R].forEach(rr => {
+    out += `<circle cx="${C}" cy="${C}" r="${rr.toFixed(1)}" fill="none" stroke="#1c3d57" stroke-width="1"/>`;
+  });
+  out += `<line x1="${C - R}" y1="${C}" x2="${C + R}" y2="${C}" stroke="#1c3d57" stroke-width="1"/>` +
+         `<line x1="${C}" y1="${C - R}" x2="${C}" y2="${C + R}" stroke="#1c3d57" stroke-width="1"/>`;
+  out += `<text x="${C}" y="${C - R - 7}" fill="#7fa3b5" font-size="10" font-weight="700" text-anchor="middle">N</text>`;
+  out += `<text x="${C + R - 2}" y="${C - R + 12}" fill="#7fa3b5" font-size="9" text-anchor="end">${model.scale} NM</text>`;
+  model.pts.forEach(p => {
+    if (p.vx != null)
+      out += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${p.vx.toFixed(1)}" y2="${p.vy.toFixed(1)}" stroke="#38c6da" stroke-width="1.5"/>`;
+    out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="#38c6da"/>`;
+    const anchorEnd = p.x > 205;
+    const lx = anchorEnd ? p.x - 6 : p.x + 6;
+    out += `<text x="${lx.toFixed(1)}" y="${(p.y - 5).toFixed(1)}" fill="#e9f2f6" font-size="9" text-anchor="${anchorEnd ? 'end' : 'start'}">${esc(p.label)}</text>`;
+  });
+  out += `<circle cx="${C}" cy="${C}" r="4.5" fill="#e9f2f6" stroke="#38c6da" stroke-width="2"/>`;
+  if (!model.pts.length)
+    out += `<text x="${C}" y="${C + 34}" fill="#7fa3b5" font-size="10" letter-spacing="1.5" text-anchor="middle">NO AIS TARGETS</text>`;
+  el.innerHTML = out;
+}
+
 function renderAis(s){
   const emptyEl = document.getElementById('aisEmpty');
   const table = document.getElementById('aisTable');
@@ -351,6 +477,7 @@ function renderAis(s){
       return { t, rb };
     })
     .sort((x, y) => (x.rb ? x.rb.nm : Infinity) - (y.rb ? y.rb.nm : Infinity));
+  drawAisPlot(document.getElementById('aisPlot'), aisPlotModel(rows));
   if (!rows.length) {
     emptyEl.style.display = '';
     table.style.display = 'none';
