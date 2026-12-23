@@ -157,6 +157,11 @@
   .ctl-btn:disabled{opacity:.45; cursor:default;}
   .cmd-status{font-size:12.5px; color:var(--amber); margin-top:9px; min-height:16px; line-height:1.5;}
   .ais-plot{width:100%; max-width:340px; display:block; margin:6px auto 2px;}
+  .ais-range{display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:8px 0 2px;}
+  .ais-range .ais-range-label{font-size:10px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .ais-range button{background:var(--panel2); border:1px solid var(--border); color:var(--muted);
+    padding:6px 10px; border-radius:8px; font-weight:700; letter-spacing:1px; font-size:11px; cursor:pointer;}
+  .ais-range button.on{border-color:var(--cyan); color:var(--cyan);}
   .ais-table{width:100%; border-collapse:collapse; margin-top:10px; font-size:13px;}
   .ais-table th{font-size:10px; letter-spacing:1.5px; color:var(--muted); font-weight:700;
     text-align:left; padding:4px 8px;}
@@ -288,6 +293,17 @@
   <div class="grid" style="margin-top:12px" id="sec-nav">
     <div class="card wide">
       <h3 style="margin:0">AIS TARGETS</h3>
+      <div class="ais-range" id="aisRange">
+        <span class="ais-range-label">RANGE NM</span>
+        <button type="button" data-range="0" class="on">AUTO</button>
+        <button type="button" data-range="0.25">0.25</button>
+        <button type="button" data-range="0.5">0.5</button>
+        <button type="button" data-range="1">1</button>
+        <button type="button" data-range="3">3</button>
+        <button type="button" data-range="6">6</button>
+        <button type="button" data-range="12">12</button>
+        <button type="button" data-range="24">24</button>
+      </div>
       <svg class="ais-plot" id="aisPlot" viewBox="0 0 300 300" role="img" aria-label="AIS target plot"></svg>
       <div class="posline" id="aisEmpty">No AIS targets reported.</div>
       <table class="ais-table" id="aisTable" style="display:none">
@@ -1027,16 +1043,23 @@ function renderWeather(s){
   }
 }
 /* ---------- AIS plot + table (unchanged behavior) ---------- */
-const PLOT_SCALES = [1, 3, 6, 12, 24];
+const PLOT_SCALES = [0.25, 0.5, 1, 3, 6, 12, 24];
+/* Plot range choice: 0 = AUTO (fit the farthest target); any other value is a
+   fixed range in NM. Page-level state, so the choice survives re-renders. */
+let aisRangeSel = 0;
+let aisLastState = null;
 function aisPlotModel(rows){
   const C = 150, R = 128;
   const pos = rows.filter(r => r.rb);
   let scale = 24;
-  if (pos.length) {
+  if (aisRangeSel > 0) {
+    scale = aisRangeSel;
+  } else if (pos.length) {
     const far = Math.max.apply(null, pos.map(r => r.rb.nm));
     scale = PLOT_SCALES.find(sc => sc * 1.02 >= far) || 24;
   }
-  const pts = pos.map(({ t, rb }) => {
+  const shown = aisRangeSel > 0 ? pos.filter(r => r.rb.nm <= scale) : pos;
+  const pts = shown.map(({ t, rb }) => {
     const rr = Math.min(rb.nm, scale) / scale * R;
     const rad = rb.brg * Math.PI / 180;
     const x = C + rr * Math.sin(rad), y = C - rr * Math.cos(rad);
@@ -1078,7 +1101,18 @@ function drawAisPlot(el, model){
     out += `<text x="${C}" y="${C + 34}" fill="#7fa3b5" font-size="10" letter-spacing="1.5" text-anchor="middle">NO AIS TARGETS</text>`;
   el.innerHTML = out;
 }
+function wireAisRange(){
+  const row = $('aisRange');
+  if (!row) return;
+  row.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    aisRangeSel = parseFloat(b.getAttribute('data-range')) || 0;
+    row.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    if (aisLastState) renderAis(aisLastState);
+  }));
+}
+wireAisRange();
 function renderAis(s){
+  aisLastState = s;
   const emptyEl = $('aisEmpty');
   const table = $('aisTable');
   const body = $('aisBody');
