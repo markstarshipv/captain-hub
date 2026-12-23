@@ -65,10 +65,11 @@
 <div class="wrap">
   <header>
     <div>
-      <img class="logo" src="logo.png" alt="Queen Bee 2">
+      <img class="logo" src="/queenbee/logo.png" alt="Queen Bee 2">
       <p class="subtitle">REMOTE VIEW &middot; PUSHED FROM THE BOAT</p>
     </div>
     <div class="spacer"></div>
+    <button class="home" id="refreshBtn" type="button">REFRESH</button>
     <a class="home" href="/">HOME</a>
   </header>
 
@@ -153,11 +154,14 @@ function agoText(sec){
   const h = Math.floor(m / 60);
   return h + (h === 1 ? ' hour' : ' hours') + ' ' + (m % 60) + ' min ago';
 }
+let qbReceivedAt = null;
+let qbRefreshPoll = null;
 async function load(){
   try {
     const r = await fetch('/queenbee/api/latest.json', { credentials: 'same-origin' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
+    if (data.receivedAt) qbReceivedAt = data.receivedAt;
     const line = document.getElementById('updatedLine');
     const banner = document.getElementById('staleBanner');
     if (!data.snapshot){
@@ -219,6 +223,36 @@ async function load(){
 }
 load();
 setInterval(load, 60000);
+
+document.getElementById('refreshBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('refreshBtn');
+  const line = document.getElementById('updatedLine');
+  if (qbRefreshPoll) return;
+  btn.disabled = true;
+  const before = qbReceivedAt;
+  try {
+    const r = await fetch('/queenbee/api/refresh', { method: 'POST', credentials: 'same-origin' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    line.textContent = 'Refresh request failed. Try again in a moment.';
+    btn.disabled = false;
+    return;
+  }
+  line.textContent = 'Refresh requested. Asking the boat for a fresh snapshot…';
+  let tries = 0;
+  qbRefreshPoll = setInterval(async () => {
+    tries++;
+    await load();
+    if ((qbReceivedAt && qbReceivedAt !== before) || tries >= 24) {
+      clearInterval(qbRefreshPoll);
+      qbRefreshPoll = null;
+      btn.disabled = false;
+      if (!qbReceivedAt || qbReceivedAt === before) {
+        line.textContent = 'No fresh snapshot yet. The boat may be offline; the request stays open for 10 minutes.';
+      }
+    }
+  }, 5000);
+});
 </script>
 </body>
 </html>

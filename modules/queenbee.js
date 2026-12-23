@@ -22,6 +22,14 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
   const router = express.Router();
   const pushToken = process.env.QUEENBEE_PUSH_TOKEN || reportToken || '';
   let fileRows = null;
+  // On-demand refresh: the /queenbee page's Refresh button sets this stamp;
+  // the Pi polls /api/refresh-pending and pushes a fresh snapshot at once
+  // when one is requested. A push clears it. Requests expire after 10 min.
+  let refreshRequestedAt = 0;
+  const REFRESH_TTL_MS = 10 * 60 * 1000;
+  function refreshPending() {
+    return refreshRequestedAt > 0 && (Date.now() - refreshRequestedAt) < REFRESH_TTL_MS;
+  }
 
   async function init() {
     if (pool) {
@@ -88,10 +96,18 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
     try {
       await ready;
       const receivedAt = await store(payload);
+      if (refreshRequestedAt > 0) refreshRequestedAt = 0;
       res.json({ ok: true, receivedAt });
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
+  });
+
+  // The Pi polls this (token only) to learn a refresh was requested.
+  router.get('/api/refresh-pending', (req, res) => {
+    if (!tokenOk(req)) return res.status(403).json({ error: 'Forbidden' });
+    res.json({ pending: refreshPending(),
+               requestedAt: refreshPending() ? new Date(refreshRequestedAt).toISOString() : null });
   });
 
   // ---- everything below needs the hub sign-in ----
@@ -106,10 +122,17 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
         receivedAt: row.receivedAt,
         ageSeconds: Math.max(0, Math.round((Date.now() - new Date(row.receivedAt).getTime()) / 1000)),
         snapshot: row.snapshot,
+        refreshPending: refreshPending(),
       });
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
+  });
+
+  // The page's Refresh button: ask the boat for a fresh snapshot now.
+  router.post('/api/refresh', (req, res) => {
+    refreshRequestedAt = Date.now();
+    res.json({ ok: true, requestedAt: new Date(refreshRequestedAt).toISOString() });
   });
 
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
