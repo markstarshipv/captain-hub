@@ -295,8 +295,8 @@
       <h3 style="margin:0">AIS TARGETS</h3>
       <div class="ais-range" id="aisRange">
         <span class="ais-range-label">RANGE NM</span>
-        <button type="button" data-range="0" class="on">AUTO</button>
-        <button type="button" data-range="0.1">0.1</button>
+        <button type="button" data-range="0">AUTO</button>
+        <button type="button" data-range="0.1" class="on">0.1</button>
         <button type="button" data-range="0.25">0.25</button>
         <button type="button" data-range="0.5">0.5</button>
         <button type="button" data-range="1">1</button>
@@ -1046,8 +1046,9 @@ function renderWeather(s){
 /* ---------- AIS plot + table (unchanged behavior) ---------- */
 const PLOT_SCALES = [0.1, 0.25, 0.5, 1, 3, 6, 12, 24];
 /* Plot range choice: 0 = AUTO (fit the farthest target); any other value is a
-   fixed range in NM. Page-level state, so the choice survives re-renders. */
-let aisRangeSel = 0;
+   fixed range in NM. Page-level state, so the choice survives re-renders.
+   Defaults to 0.1 NM (Mark, Dec 23, 2026); tapping AUTO restores fit-to-farthest. */
+let aisRangeSel = 0.1;
 let aisLastState = null;
 function aisPlotModel(rows){
   const C = 150, R = 128;
