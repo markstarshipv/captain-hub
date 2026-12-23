@@ -392,12 +392,7 @@
   </div>
 
   <div class="grid" style="margin-top:12px">
-    <div class="card">
-      <h3>DEPTH</h3>
-      <div class="big"><span id="depthVal">&ndash;</span><span class="unit"> ft</span></div>
-      <div class="sub">BELOW THE SOUNDER</div>
-    </div>
-    <div class="card" style="grid-column:span 2" id="tempHistCard">
+    <div class="card wide" id="tempHistCard">
       <h3 style="margin:0">CABIN CONDITIONS &middot; LAST 24 H<span class="badge-demo" id="tempHistBadge">DEMO DATA</span></h3>
       <svg id="tempChart" width="100%" height="130" viewBox="0 0 600 130" preserveAspectRatio="none" style="margin-top:8px"></svg>
       <div class="hist-axis"><span id="tempT0"></span><span id="tempT1"></span><span id="tempT2"></span></div>
@@ -421,6 +416,11 @@
   </div>
 
   <div class="grid" style="margin-top:12px" id="sec-nav">
+    <div class="card">
+      <h3>DEPTH</h3>
+      <div class="big"><span id="depthVal">&ndash;</span><span class="unit"> ft</span></div>
+      <div class="sub">BELOW THE SOUNDER</div>
+    </div>
     <div class="card wide">
       <h3 style="margin:0">AIS TARGETS<span class="fresh" id="freshAis"></span></h3>
       <div class="ais-range" id="aisRange">
