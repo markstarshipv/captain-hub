@@ -499,6 +499,19 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // ---- Pi update package: public, no hub sign-in ----
+  // The consolidated dashboard update tarball, served at the short
+  // address /queenbee/update.tgz so Mark can curl it from the Pi's
+  // small screen without typing a long file-hosting link (his request,
+  // 2026-12-23). The package holds only dashboard code (collect.py,
+  // web.py, index.html, update script): no credentials, no token, no
+  // config secrets. This route serves exactly this one file and
+  // nothing else; everything else under /queenbee still needs the
+  // hub sign-in below.
+  router.get('/update.tgz', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'update.tgz'));
+  });
+
   // ---- everything below needs the hub sign-in ----
   router.use(requireAuth);
 
