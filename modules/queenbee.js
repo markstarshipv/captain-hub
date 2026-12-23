@@ -232,9 +232,10 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     if (pushCache) return pushCache;
     try { pushCache = JSON.parse(fs.readFileSync(pushFile, 'utf8')); }
     catch { pushCache = null; }
-    if (!pushCache || typeof pushCache !== 'object') pushCache = { meta: {}, subs: [] };
+    if (!pushCache || typeof pushCache !== 'object') pushCache = { meta: {}, subs: [], shares: [] };
     if (!pushCache.meta || typeof pushCache.meta !== 'object') pushCache.meta = {};
     if (!Array.isArray(pushCache.subs)) pushCache.subs = [];
+    if (!Array.isArray(pushCache.shares)) pushCache.shares = [];
     return pushCache;
   }
   function savePushFile() { fs.writeFileSync(pushFile, JSON.stringify(pushCache, null, 2)); }
@@ -460,6 +461,13 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
         label TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS queenbee_shares (
+        token TEXT PRIMARY KEY,
+        id TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        hide_location BOOLEAN NOT NULL DEFAULT false,
+        expires_at TIMESTAMPTZ NOT NULL
+      )`);
     } else {
       try { fileRows = JSON.parse(fs.readFileSync(dataFile, 'utf8')); }
       catch { fileRows = []; }
@@ -589,42 +597,94 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   // ---- share links -------------------------------------------------
   // Read-only viewer links so Mark can show the boat to a friend.
   // Multiple links can be live at once; each is named, expires 2 h
-  // after creation, and is independently revocable. Links live only
-  // in memory (a hub restart clears them, which is safer). A link
-  // opens ONLY /view and /api/view.json; it is not the Pi push token
-  // and no command or settings endpoint accepts it. A link minted
-  // with hideLocation gets a payload sanitized HERE, server-side:
-  // no precise GPS, no AIS section, no anchor track; the position is
+  // after creation, and is independently revocable. Links persist in
+  // the hub store (Postgres queenbee_shares, or the sidecar file in
+  // local mode) so they survive hub restarts and deploys; only the
+  // 2-hour expiry or an explicit revoke ends one. Expired links are
+  // refused everywhere and pruned lazily on read. A link opens ONLY
+  // /view and /api/view.json; it is not the Pi push token and no
+  // command or settings endpoint accepts it. A link minted with
+  // hideLocation gets a payload sanitized HERE, server-side: no
+  // precise GPS, no AIS section, no anchor track; the position is
   // reduced to a general area label.
-  const shares = new Map(); // token -> { id, name, hideLocation, expiresAt }
   let shareSeq = 0;
   const SHARE_TTL_MS = 2 * 60 * 60 * 1000;
   const SHARE_AREA_LABEL = 'Palmetto Bay Marina, Hilton Head Island';
-  function sharePrune() {
-    const t = now();
-    for (const [tok, l] of shares) if (t >= l.expiresAt) shares.delete(tok);
-  }
-  function shareByToken(t) {
+  const shareStore = {
+    // Returns every unexpired link as { token, id, name,
+    // hideLocation, expiresAt(ms) }, pruning expired rows lazily.
+    async list() {
+      const t = now();
+      if (pool) {
+        await pool.query('DELETE FROM queenbee_shares WHERE expires_at <= $1',
+          [new Date(t).toISOString()]);
+        const { rows } = await pool.query(
+          'SELECT token, id, name, hide_location, expires_at FROM queenbee_shares ORDER BY expires_at');
+        return rows.map(r => ({ token: r.token, id: r.id, name: r.name,
+          hideLocation: !!r.hide_location,
+          expiresAt: new Date(r.expires_at).getTime() }));
+      }
+      const c = loadPushFile();
+      const before = c.shares.length;
+      c.shares = c.shares.filter(l => t < l.expiresAt);
+      if (c.shares.length !== before) savePushFile();
+      return c.shares.slice();
+    },
+    async put(token, link) {
+      if (pool) {
+        await pool.query(`INSERT INTO queenbee_shares (token, id, name, hide_location, expires_at)
+          VALUES ($1, $2, $3, $4, $5)
+          ON CONFLICT (token) DO UPDATE SET id = EXCLUDED.id, name = EXCLUDED.name,
+            hide_location = EXCLUDED.hide_location, expires_at = EXCLUDED.expires_at`,
+          [token, link.id, link.name, !!link.hideLocation,
+           new Date(link.expiresAt).toISOString()]);
+        return;
+      }
+      const c = loadPushFile();
+      const rec = { token, id: link.id, name: link.name,
+        hideLocation: !!link.hideLocation, expiresAt: link.expiresAt };
+      const i = c.shares.findIndex(l => l.token === token);
+      if (i >= 0) c.shares[i] = rec; else c.shares.push(rec);
+      savePushFile();
+    },
+    async deleteById(id) {
+      if (pool) {
+        await pool.query('DELETE FROM queenbee_shares WHERE id = $1', [id]);
+        return;
+      }
+      const c = loadPushFile();
+      c.shares = c.shares.filter(l => l.id !== id);
+      savePushFile();
+    },
+    async clear() {
+      if (pool) {
+        await pool.query('DELETE FROM queenbee_shares');
+        return;
+      }
+      loadPushFile().shares = [];
+      savePushFile();
+    },
+  };
+  async function shareByToken(t) {
     if (typeof t !== 'string' || !t) return null;
-    sharePrune();
-    for (const [tok, l] of shares) {
+    const links = await shareStore.list();
+    for (const l of links) {
       const a = Buffer.from(t);
-      const b = Buffer.from(tok);
+      const b = Buffer.from(l.token);
       if (a.length === b.length && crypto.timingSafeEqual(a, b)) return l;
     }
     return null;
   }
-  function shareTokenOk(t) { return shareByToken(t) != null; }
-  function shareList() {
-    sharePrune();
-    return [...shares.entries()].map(([tok, l]) => ({
+  async function shareTokenOk(t) { return (await shareByToken(t)) != null; }
+  async function shareList() {
+    const links = await shareStore.list();
+    return links.map(l => ({
       id: l.id, name: l.name, hideLocation: l.hideLocation,
-      url: '/queenbee/view?t=' + tok,
+      url: '/queenbee/view?t=' + l.token,
       expiresAt: new Date(l.expiresAt).toISOString() }));
   }
-  function shareActive() { // kept for the module's _share export
-    sharePrune();
-    return shares.size > 0;
+  async function shareActive() { // kept for the module's _share export
+    return (await shareStore.list()).length > 0;
   }
   // Strip precise location from a snapshot for a hide-location link.
   function sanitizeSnapshot(snap) {
@@ -644,15 +704,18 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   }
 
   // ---- share viewer: share-token only, no hub sign-in ----
-  router.get('/view', (req, res) => {
-    if (!shareTokenOk(req.query.t)) return res.status(404).json({ error: 'Not found' });
-    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'view.html'));
-  });
-  router.get('/api/view.json', async (req, res) => {
-    const link = shareByToken(req.query.t);
-    if (!link) return res.status(403).json({ error: 'Forbidden' });
+  router.get('/view', async (req, res) => {
     try {
       await ready;
+      if (!(await shareTokenOk(req.query.t))) return res.status(404).json({ error: 'Not found' });
+      res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'view.html'));
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.get('/api/view.json', async (req, res) => {
+    try {
+      await ready;
+      const link = await shareByToken(req.query.t);
+      if (!link) return res.status(403).json({ error: 'Forbidden' });
       const row = await latest();
       if (!row) return res.json({ receivedAt: null, ageSeconds: null, snapshot: null });
       const snapshot = link.hideLocation ? sanitizeSnapshot(row.snapshot) : row.snapshot;
@@ -763,31 +826,40 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   });
 
   // ---- share link controls (hub sign-in) ----
-  router.post('/api/share', (req, res) => {
-    const body = req.body || {};
-    const name = (typeof body.name === 'string' && body.name.trim())
-      ? body.name.trim().slice(0, 40) : 'Link';
-    const token = crypto.randomBytes(32).toString('base64url');
-    const link = { id: 's' + (++shareSeq) + '-' + crypto.randomBytes(3).toString('hex'),
-      name, hideLocation: !!body.hideLocation,
-      expiresAt: now() + SHARE_TTL_MS };
-    shares.set(token, link);
-    res.json({ ok: true, id: link.id, name: link.name,
-      hideLocation: link.hideLocation,
-      url: '/queenbee/view?t=' + token,
-      expiresAt: new Date(link.expiresAt).toISOString() });
+  router.post('/api/share', async (req, res) => {
+    try {
+      await ready;
+      const body = req.body || {};
+      const name = (typeof body.name === 'string' && body.name.trim())
+        ? body.name.trim().slice(0, 40) : 'Link';
+      const token = crypto.randomBytes(32).toString('base64url');
+      const link = { id: 's' + (++shareSeq) + '-' + crypto.randomBytes(3).toString('hex'),
+        name, hideLocation: !!body.hideLocation,
+        expiresAt: now() + SHARE_TTL_MS };
+      await shareStore.put(token, link);
+      res.json({ ok: true, id: link.id, name: link.name,
+        hideLocation: link.hideLocation,
+        url: '/queenbee/view?t=' + token,
+        expiresAt: new Date(link.expiresAt).toISOString() });
+    } catch (e) { res.status(500).json({ error: e.message }); }
   });
-  router.get('/api/share', (req, res) => {
-    res.json({ links: shareList() });
+  router.get('/api/share', async (req, res) => {
+    try {
+      await ready;
+      res.json({ links: await shareList() });
+    } catch (e) { res.status(500).json({ error: e.message }); }
   });
-  router.post('/api/share/revoke', (req, res) => {
-    const body = req.body || {};
-    if (typeof body.id === 'string' && body.id) {
-      for (const [tok, l] of shares) if (l.id === body.id) shares.delete(tok);
-    } else {
-      shares.clear(); // no id: revoke all (previous behavior)
-    }
-    res.json({ ok: true, links: shareList() });
+  router.post('/api/share/revoke', async (req, res) => {
+    try {
+      await ready;
+      const body = req.body || {};
+      if (typeof body.id === 'string' && body.id) {
+        await shareStore.deleteById(body.id);
+      } else {
+        await shareStore.clear(); // no id: revoke all (previous behavior)
+      }
+      res.json({ ok: true, links: await shareList() });
+    } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
   // The page's Refresh button: ask the boat for a fresh snapshot now.
