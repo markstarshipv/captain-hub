@@ -267,14 +267,29 @@ def main():
         page = fh.read()
 
     sec = page.find('id="page-cameras"')
+    sec_end = page.find('</section>', sec) if sec >= 0 else -1
     grid_start = page.find('<div class="grid"', sec) if sec >= 0 else -1
-    foot = page.find('<div class="foot-note"', sec) if sec >= 0 else -1
-    if sec < 0 or grid_start < 0 or foot < 0 or foot < grid_start:
+    if sec < 0 or sec_end < 0 or grid_start < 0 \
+            or grid_start > sec_end:
         print("Cameras section not patchable in " + args.index)
         return 4
+    # The splice must stay inside the cameras section. An older page
+    # design carried a foot-note inside this section; keep it when it
+    # is really there, but never reach past the section end for one.
+    # The next foot-note in the document belongs to another section,
+    # and splicing up to it deletes everything in between (this exact
+    # mistake once removed the History and Docs sections, and with
+    # them the alert-save button the page script wires at load, which
+    # killed the whole dashboard: no data, dead tabs).
+    foot = page.find('<div class="foot-note"', grid_start)
+    if foot < 0 or foot > sec_end:
+        foot = None
 
     grid = build_grid(cams, ip, webrtc_tpl, hls_tpl)
-    new_page = page[:grid_start] + grid + "\n    " + page[foot:]
+    if foot is not None:
+        new_page = page[:grid_start] + grid + "\n    " + page[foot:]
+    else:
+        new_page = page[:grid_start] + grid + "\n  " + page[sec_end:]
 
     if "qb-cameras-style" not in new_page:
         new_page = new_page.replace("</style>", STYLE + "</style>", 1)
@@ -287,6 +302,23 @@ def main():
             OLD_NOTE + ' &middot; <a href="%s" target="_blank" '
             'rel="noopener" style="color:var(--cyan)">BRIDGE UI</a>' % ui,
             1)
+
+    # Safety net: the patch may only change the cameras section.
+    # Every element id outside that section must survive the rewrite;
+    # if one would be lost, refuse to write the page at all.
+    def ids_outside(text, start, end):
+        return {m.group(1)
+                for m in re.finditer(r'id="([^"]+)"', text)
+                if not (start <= m.start() <= end)}
+    lost = ids_outside(page, sec, sec_end) - \
+        {m.group(1) for m in re.finditer(r'id="([^"]+)"', new_page)}
+    if lost:
+        print("Refusing to patch %s: the rewrite would remove "
+              "element id(s) outside the cameras section: %s. "
+              "The dashboard page was not changed."
+              % (args.index, ", ".join(sorted(lost))),
+              file=sys.stderr)
+        return 4
 
     backup = args.index + ".bak-cameras"
     if not os.path.exists(backup):
