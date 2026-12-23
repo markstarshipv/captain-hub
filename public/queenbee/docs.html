@@ -261,6 +261,15 @@
 
   <div class="grid" style="margin-top:12px">
     <div class="card wide">
+      <h3>READINGS, EXPLAINED</h3>
+      <p class="doc-p">The dashboard pages show data, labels, and controls only; the explanations live here. Tank levels are demo values until the phase 2 tank sensors are fitted, when live readings replace them with no page change. Engine and generator gauges are likewise demo until the phase 3 sensors publish. Shore power comes from two PZEM-004T modules on the salon ESP32, one per leg; until they publish, the card and its history chart are demo. Cabin temperature and humidity history charts are demo series (salon and stateroom near 73 &deg;F, humidity 45 to 55 percent) until the ESP32 sensor nodes publish a real history.</p>
+      <p class="doc-p">Weather comes from Open-Meteo at the boat's GPS position, refreshed every 30 minutes; the hub can also relay it to the Pi when the marina network blocks the Pi's own lookups. Tides are the NOAA prediction for Broad Creek, with the curve interpolated between high and low waters; the time and height printed at each peak and valley are the predicted high and low waters. Time to discharge is an estimate from the state of charge, the bank capacity, and the average load over the last 30 minutes. The battery history samples every 5 minutes; the 7-day view rolls each day up to its minimum, maximum, and average house voltage and its lowest state of charge.</p>
+      <p class="doc-p">AIS targets come from the Quark A051T; range and bearing are measured from Queen Bee. Queen Bee herself is excluded: the collector learns her MMSI from her own-ship reports on the feed, with a position-and-name fallback. Tapping a target shows CPA and TCPA computed from both vessels' positions, speeds, and courses; they appear only while both vessels are moving. The anchor plot shows the boat's track against the anchor circle while the watch is armed, and the boat-moved watch latches its rest point after the boat sits still for 15 minutes. Alert limits set to blank are off; the Pi checks the limits against live sensor data only. Camera feeds arrive as RTSP streams from docker-wyze-bridge running on the Pi.</p>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
       <h3>POWER</h3>
       <p class="doc-p">Every device in this system runs on the boat's 12 volt DC network, powered by the house battery bank. None of it uses its AC power adapter: each device is wired into the 12 volt system, and the 5 volt devices, the Pi, the network switch, and the WiFi gear, are fed through 12 volt to 5 volt converter packs. The network switch has automatic switching. If shore power is lost or the generator is offline, the whole system keeps running on the batteries, so monitoring, the anchor watch, and the boat-moved watch never stop. The IP22 charger refills the bank whenever AC power is present.</p>
     </div>

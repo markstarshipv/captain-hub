@@ -198,17 +198,55 @@
   html{scroll-behavior:smooth;}
 
   .share-note{font-size:12px; color:var(--muted); margin:0 0 10px;}
+
+  /* ---------- captain feedback pass (Dec 23, 2026) ---------- */
+  .sectnav{display:flex; gap:4px; flex-wrap:wrap; background:var(--panel);
+    border:1px solid var(--gold); border-radius:10px; padding:6px 8px;
+    margin:0 0 10px;}
+  .sectnav a{color:var(--gold); text-decoration:none; font-size:11px;
+    letter-spacing:1.5px; font-weight:700; padding:5px 10px; border-radius:7px;}
+  .sectnav a:hover{background:var(--panel2);}
+  .legs{display:block;}
+  .eng-pair{display:block;}
+  @media (min-width:700px){
+    .legs{display:grid; grid-template-columns:1fr 1fr; gap:6px 22px;}
+    .legs .eng-group + .eng-group{margin-top:6px; border-top:none; padding-top:0;}
+    .eng-pair{display:grid; grid-template-columns:1fr 1fr; gap:6px 22px;}
+    .eng-pair .eng-group + .eng-group{margin-top:6px; border-top:none; padding-top:0;}
+  }
+  .card.demo-sec{border:1.5px dashed var(--amber);
+    background-image:repeating-linear-gradient(45deg,
+      rgba(240,168,50,.055) 0 12px, transparent 12px 24px);}
+  .fresh{float:right; font-size:9px; letter-spacing:1.5px; font-weight:700;
+    padding:3px 8px; border-radius:10px; border:1px solid var(--border);
+    color:var(--muted); white-space:nowrap;}
+  .fresh.live{color:var(--green); border-color:#1e5c3a;}
+  .fresh.warn{color:var(--amber); border-color:#6b5518;}
+  .ais-table tbody tr.ais-row{cursor:pointer;}
+  .ais-table tr.ais-detail td{font-size:12.5px; color:var(--muted);
+    line-height:1.6; background:var(--panel2);}
+  .ais-table tr.ais-detail td b{color:var(--text);}
+  .home{padding:8px 16px; border-radius:9px; border:1px solid var(--border);
+    color:var(--muted); font-size:11px; letter-spacing:2px; font-weight:700;
+    background:var(--panel2); cursor:pointer; font-family:inherit;}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="top">
   <header>
     <div>
       <img class="logo" src="/queenbee/logo.png" alt="Queen Bee 2">
       <p class="subtitle">QUEEN BEE &middot; SHARED VIEW &middot; READ ONLY</p>
     </div>
+    <div class="spacer"></div>
+    <button class="home" id="demoToggle" type="button">DEMO: SHOWN</button>
   </header>
-  <p class="share-note">Live readings from Queen Bee in Hilton Head, shared by her captain. This page only displays the boat's data: it cannot change anything aboard, and the link expires on its own.</p>
+  <div class="sectnav">
+    <a href="#top">OVERVIEW</a>
+    <a href="#sec-battery">ELECTRICAL</a>
+    <a href="#sec-nav">NAVIGATION</a>
+    <a href="#sec-engines">ENGINES</a>
+  </div>
 
   <div class="strip" id="strip">
     <div class="cell"><div class="lab">SHORE POWER</div><div class="val mut" id="stShore">&ndash;</div></div>
@@ -219,7 +257,7 @@
     <div class="cell"><div class="lab">UPDATED</div><div class="val mut" id="stUpd">&ndash;</div></div>
   </div>
   <div class="updated" id="updatedLine">Waiting for the first update from the boat&hellip;</div>
-  <div class="banner" id="staleBanner">No update has arrived in over 15 minutes. The readings below are the last ones received.</div>
+  <div class="banner" id="staleBanner">NO UPDATE IN OVER 15 MIN &middot; SHOWING LAST RECEIVED READINGS</div>
 
   <div class="grid" id="sec-battery">
     <div class="card">
@@ -246,15 +284,28 @@
     <div class="card" id="sec-tanks">
       <h3 style="margin:0">TANK LEVELS<span class="badge-demo" id="tanksBadge">DEMO DATA</span></h3>
       <div id="tanksBody"></div>
-      <div class="foot-note">PHASE 2 SENSORS REPLACE THE DEMO LEVELS WITH LIVE READINGS</div>
+    </div>
+    <div class="card" id="sec-weather">
+      <div class="tide-head">
+        <h3 style="margin:0">WEATHER</h3>
+        <span class="fresh" id="freshWx"></span>
+      </div>
+      <div class="tide-head" style="margin-top:2px">
+        <span class="h" id="wxCond">&ndash;</span>
+        <span class="next" id="wxTemp"></span>
+      </div>
+      <div class="sub" id="wxDetail">No weather yet</div>
+      <div class="sub" id="wxCabin" style="display:none"></div>
     </div>
   </div>
 
   <div class="grid" style="margin-top:12px" id="sec-shore">
-    <div class="card wide">
+    <div class="card wide" id="powerCard">
       <h3 style="margin:0">SHORE POWER<span class="badge-demo" id="powerBadge">DEMO DATA</span></h3>
       <div id="powerBody"></div>
-      <div class="foot-note">TWO PZEM-004T MODULES ON THE SALON ESP32, ONE PER LEG &middot; AS PUSHED BY THE PI &middot; DEMO UNTIL THEY PUBLISH</div>
+      <svg id="powChart" width="100%" height="120" viewBox="0 0 600 120" preserveAspectRatio="none" style="margin-top:10px"></svg>
+      <div class="hist-axis"><span id="powT0"></span><span id="powT1"></span><span id="powT2"></span></div>
+      <div class="foot-note"><span style="color:var(--cyan)">&#9644; L1 AMPS</span> &middot; <span style="color:var(--green)">&#9644; L2 AMPS</span> &middot; LAST 24 H</div>
     </div>
   </div>
 
@@ -262,17 +313,14 @@
     <div class="card">
       <h3>DEPTH</h3>
       <div class="big"><span id="depthVal">&ndash;</span><span class="unit"> ft</span></div>
-      <div class="sub">Below the sounder. Also in the strip above, on every screen.</div>
+      <div class="sub">BELOW THE SOUNDER</div>
     </div>
-    <div class="card" style="grid-column:span 2" id="sec-weather">
-      <h3>WEATHER</h3>
-      <div class="tide-head" style="margin-top:2px">
-        <span class="h" id="wxCond">&ndash;</span>
-        <span class="next" id="wxTemp"></span>
-      </div>
-      <div class="sub" id="wxDetail">No weather reported yet.</div>
-      <div class="sub" id="wxCabin" style="display:none"></div>
-      <div class="foot-note">OPEN-METEO AT THE BOAT'S GPS POSITION &middot; REFRESHED EVERY 30 MIN</div>
+    <div class="card" style="grid-column:span 2" id="tempHistCard">
+      <h3 style="margin:0">CABIN CONDITIONS &middot; LAST 24 H<span class="badge-demo" id="tempHistBadge">DEMO DATA</span></h3>
+      <svg id="tempChart" width="100%" height="130" viewBox="0 0 600 130" preserveAspectRatio="none" style="margin-top:8px"></svg>
+      <div class="hist-axis"><span id="tempT0"></span><span id="tempT1"></span><span id="tempT2"></span></div>
+      <div class="foot-note"><span style="color:var(--cyan)">&#9644; SALON</span> &middot; <span style="color:var(--green)">&#9644; STATEROOM</span> &middot; <span style="color:var(--gold)">&#9644; ENGINE ROOM</span> &middot; <span style="color:var(--amber)">&#9644;&#9644; HUMIDITY (30&ndash;70 %)</span></div>
+      <div class="ev-empty" id="tempEmpty" style="display:none">No cabin history yet</div>
     </div>
   </div>
 
@@ -286,13 +334,12 @@
       <svg id="tideChart" width="100%" height="110" viewBox="0 0 600 110" preserveAspectRatio="none" style="margin-top:8px"></svg>
       <div class="hist-axis"><span id="tideT0"></span><span id="tideT1"></span><span id="tideT2"></span></div>
       <div class="posline" id="posLine"></div>
-      <div class="foot-note">AS REPORTED BY THE PI ABOARD &middot; NOAA PREDICTION &middot; CURVE INTERPOLATED BETWEEN HIGH AND LOW WATERS</div>
     </div>
   </div>
 
   <div class="grid" style="margin-top:12px" id="sec-nav">
     <div class="card wide">
-      <h3 style="margin:0">AIS TARGETS</h3>
+      <h3 style="margin:0">AIS TARGETS<span class="fresh" id="freshAis"></span></h3>
       <div class="ais-range" id="aisRange">
         <span class="ais-range-label">RANGE NM</span>
         <button type="button" data-range="0">AUTO</button>
@@ -304,6 +351,11 @@
         <button type="button" data-range="6">6</button>
         <button type="button" data-range="12">12</button>
         <button type="button" data-range="24">24</button>
+      </div>
+      <div class="ais-range" id="aisTableMode">
+        <span class="ais-range-label">TABLE</span>
+        <button type="button" data-tmode="all" class="on">SHOW ALL</button>
+        <button type="button" data-tmode="range">IN RANGE ONLY</button>
       </div>
       <svg class="ais-plot" id="aisPlot" viewBox="0 0 300 300" role="img" aria-label="AIS target plot"></svg>
       <div class="posline" id="aisEmpty">No AIS targets reported.</div>
@@ -318,10 +370,9 @@
   </div>
 
   <div class="grid" style="margin-top:12px" id="sec-engines">
-    <div class="card wide">
+    <div class="card wide" id="enginesCard">
       <h3 style="margin:0">ENGINES &amp; GENERATOR<span class="badge-demo" id="enginesBadge">DEMO DATA</span></h3>
       <div id="enginesBody"></div>
-      <div class="foot-note">PHASE 3 SENSORS REPLACE THE DEMO READINGS WITH LIVE GAUGES</div>
     </div>
   </div>
 </div>
@@ -531,7 +582,23 @@ function tideCurvePoints(events, nowMs, W, H){
   const Y = h => (H - (h - lo) / (hi - lo) * (H - 14) - 7).toFixed(1);
   const pts = samples.filter(p => p.h != null).map(p => X(p.t) + ',' + Y(p.h)).join(' ');
   const nowH = tideHeightAt(events, nowMs);
-  return { pts, nowX: X(nowMs), nowY: nowH != null ? Y(nowH) : null, lo, hi };
+  // Peak/valley labels: the day's high and low waters, each with its
+  // time and predicted height, drawn at the curve's extremes.
+  const marks = events.filter(e => e.ms >= t0 && e.ms <= t1).map(e => ({
+    x: parseFloat(X(e.ms)), y: parseFloat(Y(e.heightFt)), type: e.type,
+    time: fmtClock(new Date(e.ms)), heightFt: e.heightFt }));
+  return { pts, nowX: X(nowMs), nowY: nowH != null ? Y(nowH) : null, lo, hi, marks };
+}
+function tideMarkSvg(marks, W, H){
+  return (marks || []).map(mk => {
+    const anchor = mk.x < 70 ? 'start' : (mk.x > W - 70 ? 'end' : 'middle');
+    const tx = mk.x < 70 ? mk.x - 4 : (mk.x > W - 70 ? mk.x + 4 : mk.x);
+    const above = mk.type === 'H';
+    const y1 = above ? Math.max(9, mk.y - 13) : Math.min(H - 13, mk.y + 16);
+    return `<circle cx="${mk.x}" cy="${mk.y}" r="2.6" fill="#c9a86a"/>` +
+      `<text x="${tx}" y="${y1}" fill="#c9a86a" font-size="8.5" font-weight="700" text-anchor="${anchor}">${mk.time}</text>` +
+      `<text x="${tx}" y="${y1 + 9}" fill="#e9f2f6" font-size="8.5" text-anchor="${anchor}">${mk.heightFt.toFixed(1)} FT</text>`;
+  }).join('');
 }
 
 /* ---------- electrical history + discharge estimate ---------- */
@@ -626,9 +693,170 @@ function stripModel(s, live, opts){
     m.alarms = { t: s.alerts.length + (s.alerts.length === 1 ? ' ALERT' : ' ALERTS'), cls: 'bad' };
   else if (typeof b.soc === 'number' && b.soc < 20) m.alarms = { t: 'LOW BATTERY', cls: 'bad' };
   else m.alarms = { t: 'NO ALARMS', cls: 'ok' };
+  // Sensors that are offline or not installed, counted separately so
+  // NO ALARMS is never read as "everything is fitted and working".
+  m.offline = 0;
+  if (live){
+    if (typeof s.depthFt !== 'number') m.offline++;
+    if (!(s.gps && typeof s.gps.lat === 'number')) m.offline++;
+    if (!(s.shore && typeof s.shore.connected === 'boolean')
+        && !(s.power && typeof s.power === 'object')) m.offline++;
+    if (!(s.temps && (typeof s.temps.salonF === 'number'
+        || typeof s.temps.engineRoomF === 'number'
+        || typeof s.temps.stateroomF === 'number'))) m.offline++;
+    if (typeof b.soc !== 'number') m.offline++;
+  }
   m.upd = s.sentAt && !isNaN(Date.parse(s.sentAt))
     ? { t: fmtClock(new Date(s.sentAt)), cls: 'mut' } : { t: '–', cls: 'mut' };
   return m;
+}
+
+/* ---------- per-card freshness ---------- */
+function freshInfo(iso, nowMs){
+  if (!iso || isNaN(Date.parse(iso))) return null;
+  const sec = Math.max(0, Math.round((nowMs - Date.parse(iso)) / 1000));
+  return { sec,
+    text: sec < 90 ? 'LIVE' : (sec < 3600 ? Math.floor(sec / 60) + 'M AGO'
+      : Math.floor(sec / 3600) + 'H AGO'),
+    cls: sec < 180 ? 'live' : (sec < 900 ? 'warn' : '') };
+}
+function setFresh(el, info, missingText){
+  if (!el) return;
+  if (info){ el.textContent = info.text; el.className = 'fresh ' + info.cls; }
+  else { el.textContent = missingText || 'OFFLINE'; el.className = 'fresh'; }
+}
+
+/* ---------- CPA / TCPA (relative motion, page-side) ---------- */
+/* Both vessels as {lat, lon, sogKn, cogDeg}. Returns {cpaNm, tcpaMin}
+   or null when the geometry is not meaningful: either vessel barely
+   moving, a course missing, or the pair already opening (TCPA in the
+   past, in which case the closest point is now and CPA is the
+   present range with tcpaMin 0). */
+function cpaTcpa(own, tgt){
+  const num = v => (typeof v === 'number' && isFinite(v)) ? v : null;
+  if (!own || !tgt) return null;
+  const oSog = num(own.sogKn), tSog = num(tgt.sogKn);
+  const oCog = num(own.cogDeg), tCog = num(tgt.cogDeg);
+  if (oSog == null || tSog == null || oCog == null || tCog == null) return null;
+  if (oSog < 0.5 || tSog < 0.5) return null;
+  if (num(own.lat) == null || num(own.lon) == null
+      || num(tgt.lat) == null || num(tgt.lon) == null) return null;
+  const latRad = own.lat * Math.PI / 180;
+  // Relative position of the target, nautical miles east / north.
+  const rx = (tgt.lon - own.lon) * 60 * Math.cos(latRad);
+  const ry = (tgt.lat - own.lat) * 60;
+  const vel = (sog, cog) => {
+    const r = cog * Math.PI / 180;
+    return [sog * Math.sin(r), sog * Math.cos(r)];
+  };
+  const [ovx, ovy] = vel(oSog, oCog);
+  const [tvx, tvy] = vel(tSog, tCog);
+  const vx = tvx - ovx, vy = tvy - ovy;
+  const vv = vx * vx + vy * vy;
+  if (vv < 1e-6) return null; // same speed and course: range never changes
+  let tH = -(rx * vx + ry * vy) / vv; // hours to closest approach
+  if (tH < 0) tH = 0;
+  const cx = rx + vx * tH, cy = ry + vy * tH;
+  return { cpaNm: Math.sqrt(cx * cx + cy * cy), tcpaMin: tH * 60 };
+}
+
+/* ---------- generic time-series line ---------- */
+function seriesLine(pts, key, lo, hi, W, H){
+  if (!pts || pts.length < 2) return '';
+  let t0 = pts[0].ms, t1 = pts[pts.length - 1].ms;
+  if (t1 - t0 < 3600 * 1000) t0 = t1 - 3600 * 1000;
+  const X = t => ((t - t0) / (t1 - t0) * W).toFixed(1);
+  let d = '', pen = false;
+  pts.forEach(p => {
+    const v = p[key];
+    if (typeof v !== 'number'){ pen = false; return; }
+    const y = (H - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (H - 16) - 8).toFixed(1);
+    d += (pen ? ' L' : ' M') + X(p.ms) + ' ' + y;
+    pen = true;
+  });
+  return d;
+}
+function seriesWindow(pts){
+  if (!pts || !pts.length) return null;
+  let t0 = pts[0].ms, t1 = pts[pts.length - 1].ms;
+  if (t1 - t0 < 3600 * 1000) t0 = t1 - 3600 * 1000;
+  return { t0, t1 };
+}
+
+/* ---------- synthesized demo series (temperatures, shore power) ----
+   Deterministic per calendar day (seeded), so re-renders do not make
+   the curves jump around. These are DEMO data, badged and hatched
+   like every other demo section and hidden by the DEMO toggle. The
+   plumbing is the point: when the ESP32 nodes publish a real
+   tempHistory section, or the PZEM modules a real powerHistory
+   section, in the snapshot, the models below prefer it and the
+   charts go live with no page change. */
+function seededRand(seed){
+  let a = seed >>> 0;
+  return () => {
+    a = (a * 1664525 + 1013904223) >>> 0;
+    return a / 4294967296;
+  };
+}
+function demoTempSeries(nowMs){
+  const rnd = seededRand(Math.floor(nowMs / 86400000) * 7919 + 13);
+  const start = nowMs - 24 * 3600 * 1000;
+  const walk = { salon: 0, room: 0, eng: 0, rh: 0 };
+  const pts = [];
+  for (let t = start; t <= nowMs + 1; t += 1800000){
+    const h = new Date(t).getHours() + new Date(t).getMinutes() / 60;
+    const dayCurve = -Math.cos((h - 4) / 24 * 2 * Math.PI); // coolest ~4 AM
+    const step = () => (rnd() - 0.5) * 0.22;
+    walk.salon = Math.max(-0.5, Math.min(0.5, walk.salon + step()));
+    walk.room = Math.max(-0.5, Math.min(0.5, walk.room + step()));
+    walk.eng = Math.max(-0.7, Math.min(0.7, walk.eng + step()));
+    walk.rh = Math.max(-1.6, Math.min(1.6, walk.rh + (rnd() - 0.5) * 0.9));
+    pts.push({ ms: t,
+      salonF: 73 + 1.3 * dayCurve + walk.salon,
+      stateroomF: 72.2 + 1.2 * dayCurve + walk.room,
+      engineRoomF: 66 + 1.0 * dayCurve + walk.eng,
+      salonRh: 50 - 3.5 * dayCurve + walk.rh });
+  }
+  return pts;
+}
+function tempHistoryModel(s){
+  const raw = Array.isArray(s.tempHistory) ? s.tempHistory : null;
+  if (raw && raw.length >= 2){
+    const pts = raw.filter(p => p && !isNaN(Date.parse(p.t)))
+      .map(p => ({ ms: Date.parse(p.t), salonF: p.salonF,
+        stateroomF: p.stateroomF, engineRoomF: p.engineRoomF,
+        salonRh: p.salonRh })).sort((a, b) => a.ms - b.ms);
+    if (pts.length >= 2) return { demo: false, pts };
+  }
+  return { demo: true, pts: demoTempSeries(Date.now()) };
+}
+function demoPowerSeries(nowMs){
+  const rnd = seededRand(Math.floor(nowMs / 86400000) * 104729 + 7);
+  const start = nowMs - 24 * 3600 * 1000;
+  const walk = { l1: 0, l2: 0 };
+  const pts = [];
+  for (let t = start; t <= nowMs + 1; t += 1800000){
+    const h = new Date(t).getHours() + new Date(t).getMinutes() / 60;
+    const evening = Math.max(0, Math.sin((h - 6) / 24 * 2 * Math.PI)); // loads up by day
+    walk.l1 = Math.max(-0.8, Math.min(0.8, walk.l1 + (rnd() - 0.5) * 0.5));
+    walk.l2 = Math.max(-0.5, Math.min(0.5, walk.l2 + (rnd() - 0.5) * 0.35));
+    pts.push({ ms: t,
+      l1Amps: Math.max(0.4, 6.4 + 1.6 * evening + walk.l1),
+      l2Amps: Math.max(0.3, 3.1 + 0.8 * evening + walk.l2),
+      l1Volts: 119.8 + (rnd() - 0.5) * 1.2,
+      l2Volts: 120.6 + (rnd() - 0.5) * 1.2 });
+  }
+  return pts;
+}
+function powerHistoryModel(s){
+  const raw = Array.isArray(s.powerHistory) ? s.powerHistory : null;
+  if (raw && raw.length >= 2){
+    const pts = raw.filter(p => p && !isNaN(Date.parse(p.t)))
+      .map(p => ({ ms: Date.parse(p.t), l1Amps: p.l1Amps, l2Amps: p.l2Amps,
+        l1Volts: p.l1Volts, l2Volts: p.l2Volts })).sort((a, b) => a.ms - b.ms);
+    if (pts.length >= 2) return { demo: false, pts };
+  }
+  return { demo: true, pts: demoPowerSeries(Date.now()) };
 }
 
 /* ---------- tanks & engines models (demo until the sensors publish) ---------- */
@@ -812,11 +1040,40 @@ const $ = id => document.getElementById(id);
 const OFFLINE = '<span class="off">SENSOR OFFLINE</span>';
 const NOTINST = '<span class="off">NOT INSTALLED</span>';
 
+/* ---------- demo sections: styling + show/hide toggle ---------- */
+let showDemo = true;
+const demoCards = {}; // key -> {el, demo}
+function regDemo(key, el, demo){
+  if (!el) return;
+  demoCards[key] = { el, demo: !!demo };
+  el.classList.toggle('demo-sec', !!demo);
+  applyDemoVis();
+}
+function applyDemoVis(){
+  Object.keys(demoCards).forEach(k => {
+    const c = demoCards[k];
+    c.el.style.display = (c.demo && !showDemo) ? 'none' : '';
+  });
+  const b = $('demoToggle');
+  if (b) b.textContent = showDemo ? 'DEMO: SHOWN' : 'DEMO: HIDDEN';
+}
+const demoToggleBtn = $('demoToggle');
+if (demoToggleBtn) demoToggleBtn.addEventListener('click', () => {
+  showDemo = !showDemo;
+  applyDemoVis();
+});
+
 function renderStrip(s, stale){
   const m = stripModel(s, true, { stale });
   const put = (id, f) => { const el = $(id); el.textContent = f.t; el.className = 'val ' + f.cls; };
   put('stShore', m.shore); put('stBatt', m.batt); put('stDepth', m.depth);
-  put('stNet', m.net); put('stAlarms', m.alarms); put('stUpd', m.upd);
+  put('stNet', m.net); put('stUpd', m.upd);
+  const al = $('stAlarms');
+  if (m.alarms.t === 'NO ALARMS' && m.offline > 0){
+    al.innerHTML = 'NO ALARMS <span style="color:var(--muted);font-weight:600">&middot; ' +
+      m.offline + ' OFFLINE</span>';
+    al.className = 'val ' + m.alarms.cls;
+  } else put('stAlarms', m.alarms);
 }
 
 function renderGauges(s){
@@ -852,6 +1109,7 @@ function ttdInfo(s){
 function renderTanks(s){
   const m = tanksModel(s);
   $('tanksBadge').style.display = m.demo ? '' : 'none';
+  regDemo('tanks', $('sec-tanks'), m.demo);
   $('tanksBody').innerHTML = m.rows.map(r =>
     `<div class="tank"><div class="trow"><span class="tlab">${r.lab}</span>` +
     `<span class="tpct">${r.pct == null ? '–' : r.pct + '<span class="unit">%</span>'}</span></div>` +
@@ -862,12 +1120,13 @@ function renderTanks(s){
 function renderEngines(s){
   const m = enginesModel(s);
   $('enginesBadge').style.display = m.demo ? '' : 'none';
+  regDemo('engines', $('enginesCard'), m.demo);
   const jobs = [];
   const cell = (id, main, valText, lab, color) =>
     `<div class="eng-gcell${main ? ' main' : ''}"><svg class="gauge" id="${id}" viewBox="0 0 170 118"></svg>` +
     `<div class="gauge-val" style="color:${color}">${valText}</div>` +
     `<div class="gauge-lab">${lab}</div></div>`;
-  $('enginesBody').innerHTML = m.groups.map((g, gi) => {
+  const engHtml = m.groups.map((g, gi) => {
     if (g.missing)
       return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${g.name}</span>${NOTINST}</div></div>`;
     const cells = [];
@@ -898,7 +1157,11 @@ function renderEngines(s){
       `<div class="eng-stats">` + g.stats.map(([lab, v]) =>
         `<div class="eng-stat"><div class="lab">${lab}</div><div class="v">${v}</div></div>`).join('') +
       `</div></div>`;
-  }).join('');
+  });
+  // Port and starboard side by side on wider displays; generator below.
+  $('enginesBody').innerHTML = engHtml.length > 1
+    ? `<div class="eng-pair">${engHtml.slice(0, 2).join('')}</div>` + engHtml.slice(2).join('')
+    : engHtml.join('');
   jobs.forEach(j => drawGauge($(j[0]), j[1], j[2], j[3], j[4], j[5]));
 }
 /* ---------- shore power card (PZEM legs) ---------- */
@@ -906,6 +1169,7 @@ function renderPi(s){ $('piLine').innerHTML = piLineHtml(s); }
 function renderPower(s){
   const m = powerModel(s);
   $('powerBadge').style.display = m.demo ? '' : 'none';
+  regDemo('power', $('powerCard'), m.demo);
   const legHtml = (lab, leg, gi) => {
     const stats = [
       ['VOLTAGE', leg.volts == null ? '\u2013' : leg.volts.toFixed(1) + ' V'],
@@ -923,11 +1187,60 @@ function renderPower(s){
         `<div class="eng-stat"><div class="lab">${l}</div><div class="v">${v}</div></div>`).join('') +
       `</div></div>`;
   };
-  $('powerBody').innerHTML = legHtml('LEG 1 \u00b7 L1', m.l1, 1) + legHtml('LEG 2 \u00b7 L2', m.l2, 2) +
+  $('powerBody').innerHTML = '<div class="legs">' +
+    legHtml('LEG 1 \u00b7 L1', m.l1, 1) + legHtml('LEG 2 \u00b7 L2', m.l2, 2) + '</div>' +
     `<div class="pow-grand">TOTAL ${m.totalWatts == null ? '\u2013' : Math.round(m.totalWatts) + ' W'}` +
     (m.totalAmps != null ? ' \u00b7 ' + m.totalAmps.toFixed(1) + ' A' : '') + '</div>' + energyRowHtml(m);
   drawGauge($('powG1Amps'), m.l1.amps, 0, 50, shoreAmpsColor(m.l1.amps), SHORE_AMP_ZONES);
   drawGauge($('powG2Amps'), m.l2.amps, 0, 50, shoreAmpsColor(m.l2.amps), SHORE_AMP_ZONES);
+  renderPowerHistory(s);
+}
+
+/* Shore current history: real powerHistory from the snapshot when
+   the PZEM modules publish it, the synthesized demo series (under
+   the card's demo treatment) until then. */
+function renderPowerHistory(s){
+  const svg = $('powChart');
+  if (!svg) return;
+  const m = powerHistoryModel(s);
+  const win = seriesWindow(m.pts);
+  if (!win){
+    svg.innerHTML = '';
+    $('powT0').textContent = $('powT1').textContent = $('powT2').textContent = '';
+    return;
+  }
+  svg.innerHTML =
+    `<path d="${seriesLine(m.pts, 'l1Amps', 0, 15, 600, 120)}" fill="none" stroke="#38c6da" stroke-width="2"/>` +
+    `<path d="${seriesLine(m.pts, 'l2Amps', 0, 15, 600, 120)}" fill="none" stroke="#3ddc84" stroke-width="2"/>`;
+  $('powT0').textContent = fmtClock(new Date(win.t0));
+  $('powT1').textContent = fmtClock(new Date((win.t0 + win.t1) / 2));
+  $('powT2').textContent = fmtClock(new Date(win.t1));
+}
+
+/* Cabin temperature / humidity history: real tempHistory from the
+   snapshot when the ESP32 nodes publish it, the synthesized demo
+   series (badged, hatched, toggle-hidden) until then. */
+function renderTempHist(s){
+  const m = tempHistoryModel(s);
+  $('tempHistBadge').style.display = m.demo ? '' : 'none';
+  regDemo('tempHist', $('tempHistCard'), m.demo);
+  const svg = $('tempChart');
+  const win = seriesWindow(m.pts);
+  if (!win){
+    svg.innerHTML = '';
+    $('tempEmpty').style.display = 'block';
+    $('tempT0').textContent = $('tempT1').textContent = $('tempT2').textContent = '';
+    return;
+  }
+  $('tempEmpty').style.display = 'none';
+  svg.innerHTML =
+    `<path d="${seriesLine(m.pts, 'salonF', 55, 85, 600, 130)}" fill="none" stroke="#38c6da" stroke-width="2"/>` +
+    `<path d="${seriesLine(m.pts, 'stateroomF', 55, 85, 600, 130)}" fill="none" stroke="#3ddc84" stroke-width="2"/>` +
+    `<path d="${seriesLine(m.pts, 'engineRoomF', 55, 85, 600, 130)}" fill="none" stroke="#c9a86a" stroke-width="2"/>` +
+    `<path d="${seriesLine(m.pts, 'salonRh', 30, 70, 600, 130)}" fill="none" stroke="#f0a832" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  $('tempT0').textContent = fmtClock(new Date(win.t0));
+  $('tempT1').textContent = fmtClock(new Date((win.t0 + win.t1) / 2));
+  $('tempT2').textContent = fmtClock(new Date(win.t1));
 }
 
 /* ---------- shore energy periods + 30-day trend ---------- */
@@ -981,6 +1294,7 @@ function renderTide(s){
   if (curve){
     svg.innerHTML =
       `<polyline points="${curve.pts}" fill="none" stroke="#38c6da" stroke-width="2.5"/>` +
+      tideMarkSvg(curve.marks, 600, 110) +
       (curve.nowY != null
         ? `<circle cx="${curve.nowX}" cy="${curve.nowY}" r="4.5" fill="#f0a832" stroke="#081420" stroke-width="2"/>`
         : '');
@@ -993,7 +1307,9 @@ function renderTide(s){
   }
   const g = s.gps || {};
   const bits = [];
-  if (typeof g.lat === 'number' && typeof g.lon === 'number')
+  if (typeof g.areaLabel === 'string' && g.areaLabel)
+    bits.push('Position <b>' + escText(g.areaLabel) + '</b>');
+  else if (typeof g.lat === 'number' && typeof g.lon === 'number')
     bits.push('Position <b>' + g.lat.toFixed(4) + ', ' + g.lon.toFixed(4) + '</b>');
   if (typeof g.sogKn === 'number') bits.push('SOG <b>' + g.sogKn.toFixed(1) + ' kn</b>');
   if (typeof g.cogDeg === 'number')
@@ -1010,10 +1326,11 @@ function renderWeather(s){
   const detail = $('wxDetail');
   const cabin = $('wxCabin');
   const w = (s.weather && typeof s.weather === 'object') ? s.weather : null;
+  setFresh($('freshWx'), w ? freshInfo(w.fetchedAt, Date.now()) : null);
   if (!w) {
     cond.textContent = '–';
     temp.textContent = '';
-    detail.textContent = 'No weather reported yet.';
+    detail.textContent = 'No weather yet';
   } else {
     cond.textContent = w.conditions || '–';
     temp.textContent = (typeof w.tempF === 'number')
@@ -1107,11 +1424,53 @@ function wireAisRange(){
   }));
 }
 wireAisRange();
+/* Table filter: SHOW ALL is the default and the standing preference
+   (Mark, Dec 23, 2026: "Full grid"). IN RANGE ONLY is a temporary
+   view; it is never persisted and never becomes the default. The
+   plot is unaffected either way. */
+let aisTableMode = 'all';
+let aisOpenMmsi = null;
+function wireAisTableMode(){
+  const row = $('aisTableMode');
+  if (!row) return;
+  row.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    aisTableMode = b.getAttribute('data-tmode') === 'range' ? 'range' : 'all';
+    row.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    if (aisLastState) renderAis(aisLastState);
+  }));
+  const body = $('aisBody');
+  if (body && !body.dataset.wired){
+    body.dataset.wired = '1';
+    body.addEventListener('click', ev => {
+      const tr = ev.target.closest ? ev.target.closest('tr.ais-row') : null;
+      if (!tr) return;
+      const mmsi = tr.getAttribute('data-mmsi');
+      aisOpenMmsi = (String(aisOpenMmsi) === mmsi) ? null : mmsi;
+      if (aisLastState) renderAis(aisLastState);
+    });
+  }
+}
+wireAisTableMode();
+function aisDetailHtml(t, rb, gps){
+  const cpa = cpaTcpa(gps, t);
+  const bits = [];
+  bits.push('MMSI <b>' + esc(t.mmsi != null ? String(t.mmsi) : '–') + '</b>');
+  if (t.name) bits.push('NAME <b>' + esc(t.name) + '</b>');
+  bits.push('SOG <b>' + (typeof t.sogKn === 'number' ? t.sogKn.toFixed(1) + ' kn' : '–') + '</b>');
+  bits.push('COG <b>' + (typeof t.cogDeg === 'number' ? String(Math.round(t.cogDeg)).padStart(3, '0') + '°' : '–') + '</b>');
+  bits.push('RANGE <b>' + (rb ? rb.nm.toFixed(2) + ' NM' : '–') + '</b>');
+  bits.push('BRG <b>' + (rb ? String(Math.round(rb.brg)).padStart(3, '0') + '°' : '–') + '</b>');
+  bits.push('CPA <b>' + (cpa ? cpa.cpaNm.toFixed(2) + ' NM' : '–') + '</b>');
+  bits.push('TCPA <b>' + (cpa ? (cpa.tcpaMin > 0 ? Math.round(cpa.tcpaMin) + ' MIN' : 'NOW') : '–') + '</b>');
+  return bits.join(' &middot; ');
+}
 function renderAis(s){
   aisLastState = s;
   const emptyEl = $('aisEmpty');
   const table = $('aisTable');
   const body = $('aisBody');
+  setFresh($('freshAis'),
+    (s.ais && s.ais.updatedAt) ? freshInfo(s.ais.updatedAt, Date.now()) : null);
   const targets = (s.ais && Array.isArray(s.ais.targets)) ? s.ais.targets : [];
   const g = s.gps || {};
   const havePos = typeof g.lat === 'number' && typeof g.lon === 'number';
@@ -1133,19 +1492,28 @@ function renderAis(s){
   }
   emptyEl.style.display = 'none';
   table.style.display = '';
-  body.innerHTML = rows.map(({ t, rb }) => {
+  const shown = (aisTableMode === 'range' && aisRangeSel > 0)
+    ? rows.filter(r => r.rb && r.rb.nm <= aisRangeSel) : rows;
+  if (!shown.length){
+    body.innerHTML = '<tr class="ais-detail"><td colspan="6">NO TARGETS WITHIN ' + aisRangeSel + ' NM</td></tr>';
+    return;
+  }
+  body.innerHTML = shown.map(({ t, rb }) => {
     const name = t.name ? esc(t.name) : (t.mmsi ? esc(t.mmsi) : 'Unknown');
     const sub = [];
     if (t.name && t.mmsi) sub.push('MMSI ' + esc(t.mmsi));
     if (t.shipType) sub.push(esc(t.shipType));
     const sog = (typeof t.sogKn === 'number') ? t.sogKn.toFixed(1) + ' kn' : '–';
     const cog = (typeof t.cogDeg === 'number') ? String(Math.round(t.cogDeg)).padStart(3, '0') + '°' : '–';
-    return '<tr><td><span class="tname">' + name + '</span>' +
+    let out = '<tr class="ais-row" data-mmsi="' + esc(t.mmsi != null ? String(t.mmsi) : '') + '"><td><span class="tname">' + name + '</span>' +
       (sub.length ? '<br><span class="tsub">' + sub.join(' · ') + '</span>' : '') + '</td>' +
       '<td class="num">' + (rb ? rb.nm.toFixed(2) + ' nm' : '–') + '</td>' +
       '<td class="num">' + (rb ? String(Math.round(rb.brg)).padStart(3, '0') + '°' : '–') + '</td>' +
       '<td class="num">' + sog + '</td><td class="num">' + cog + '</td>' +
       '<td class="num">' + ageMinText(t.ageSec) + '</td></tr>';
+    if (aisOpenMmsi != null && String(aisOpenMmsi) === String(t.mmsi))
+      out += '<tr class="ais-detail"><td colspan="6">' + aisDetailHtml(t, rb, g) + '</td></tr>';
+    return out;
   }).join('');
 }
 
@@ -1181,10 +1549,15 @@ async function load(){
     renderGauges(s);
     renderTanks(s);
     renderPower(s);
+    renderTempHist(s);
     renderEngines(s);
     renderTide(s);
     renderWeather(s);
-    renderAis(s);
+    // Hide-location links: the payload already carries no AIS
+    // section (stripped server-side); hide the card as well.
+    const navSec = $('sec-nav');
+    if (navSec) navSec.style.display = data.hideLocation ? 'none' : '';
+    if (!data.hideLocation) renderAis(s);
   } catch (e) {
     $('updatedLine').textContent = 'Could not load the latest update. Retrying\u2026';
   }
