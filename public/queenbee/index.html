@@ -186,6 +186,21 @@
   <div class="banner" id="staleBanner">No update has arrived in over 15 minutes. The Pi may be offline, the boat network may be down, or the boat may be away from the marina connection. The readings below are the last ones received.</div>
   <div class="alerts-banner" id="alertsBanner"></div>
 
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">NOTIFICATIONS</h3>
+      <div class="tide-head">
+        <span class="next" id="pushStatus">Checking&hellip;</span>
+      </div>
+      <div class="anchor-controls">
+        <button class="ctl-btn" id="pushEnableBtn" type="button">ENABLE</button>
+        <button class="ctl-btn" id="pushDisableBtn" type="button">DISABLE</button>
+        <button class="ctl-btn" id="pushTestBtn" type="button">SEND TEST</button>
+      </div>
+      <div class="foot-note">BOAT ALERTS (ANCHOR, BOAT-MOVED, LIMIT BREACHES, PI OFFLINE) ARE PUSHED TO ENABLED DEVICES &middot; ON IPHONE, FIRST ADD THIS PAGE TO THE HOME SCREEN (SHARE &rarr; ADD TO HOME SCREEN) AND OPEN IT FROM THERE, OR IOS WILL NOT OFFER NOTIFICATIONS</div>
+    </div>
+  </div>
+
   <div class="grid">
     <div class="card">
       <h3>BATTERY &middot; STATE OF CHARGE</h3>
@@ -1466,6 +1481,103 @@ async function load(){
 buildAlertForm();
 load();
 setInterval(load, 60000);
+
+/* ---------- web push notifications ---------- */
+const pushState = { sub: null, supported: true };
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function pushRefreshStatus() {
+  if (!pushState.supported) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/queenbee/');
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    pushState.sub = sub;
+    $('pushStatus').textContent = sub ? 'Enabled on this device.' : 'Not enabled on this device.';
+    $('pushEnableBtn').disabled = !!sub;
+    $('pushDisableBtn').disabled = !sub;
+    $('pushTestBtn').disabled = !sub;
+  } catch (e) {
+    $('pushStatus').textContent = 'Could not check notification status on this device.';
+  }
+}
+async function pushEnable() {
+  const status = $('pushStatus');
+  try {
+    status.textContent = 'Asking permission…';
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { status.textContent = 'Permission was not granted.'; return; }
+    const reg = await navigator.serviceWorker.register('/queenbee/sw.js');
+    await navigator.serviceWorker.ready;
+    const r = await fetch('/queenbee/api/push/key', { credentials: 'same-origin' });
+    if (!r.ok) throw new Error('key HTTP ' + r.status);
+    const keyData = await r.json();
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+    });
+    const resp = await fetch('/queenbee/api/push/subscribe', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sub.toJSON()),
+    });
+    if (!resp.ok) throw new Error('subscribe HTTP ' + resp.status);
+    await pushRefreshStatus();
+  } catch (e) {
+    status.textContent = 'Enabling notifications failed: ' + e.message;
+  }
+}
+async function pushDisable() {
+  const status = $('pushStatus');
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/queenbee/');
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub) {
+      await fetch('/queenbee/api/push/unsubscribe', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: sub.endpoint }),
+      });
+      await sub.unsubscribe();
+    }
+    await pushRefreshStatus();
+  } catch (e) {
+    status.textContent = 'Disabling notifications failed: ' + e.message;
+  }
+}
+async function pushTestSend() {
+  const status = $('pushStatus');
+  try {
+    status.textContent = 'Sending test…';
+    const body = pushState.sub ? { endpoint: pushState.sub.endpoint } : {};
+    const r = await fetch('/queenbee/api/push/test', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error('test HTTP ' + r.status);
+    status.textContent = 'Test sent. It should arrive on this device in a few seconds.';
+  } catch (e) {
+    status.textContent = 'Test failed: ' + e.message;
+  }
+}
+if (!('PushManager' in window) || !('serviceWorker' in navigator) || !('Notification' in window)) {
+  pushState.supported = false;
+  $('pushStatus').textContent = 'Not supported in this browser.';
+  $('pushEnableBtn').disabled = true;
+  $('pushDisableBtn').disabled = true;
+  $('pushTestBtn').disabled = true;
+} else {
+  $('pushEnableBtn').addEventListener('click', pushEnable);
+  $('pushDisableBtn').addEventListener('click', pushDisable);
+  $('pushTestBtn').addEventListener('click', pushTestSend);
+  pushRefreshStatus();
+}
 
 $('refreshBtn').addEventListener('click', async () => {
   const btn = $('refreshBtn');

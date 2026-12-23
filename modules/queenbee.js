@@ -14,11 +14,23 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 
+// web-push is required lazily so the module still loads (and the
+// command-channel tests still run) in a checkout where the package
+// has not been installed yet; sending then fails per-subscription
+// and is logged, never fatal to the Pi's push.
+let webpushLib = null;
+function loadWebPush() {
+  if (!webpushLib) webpushLib = require('web-push');
+  return webpushLib;
+}
+
 const KEEP_DAYS = 7;
 const MAX_FILE_ROWS = 2500; // ~7 days at a 4-minute cadence, plus slack
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 
-function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
+function createQueenBee({ pool, dataFile, requireAuth, reportToken,
+                          pushSender, nowFn, vapidSubject, disablePushTimer }) {
+  const now = typeof nowFn === 'function' ? nowFn : () => Date.now();
   const router = express.Router();
   const pushToken = process.env.QUEENBEE_PUSH_TOKEN || reportToken || '';
   let fileRows = null;
@@ -78,6 +90,227 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
     });
   }
 
+  // ---- Web Push storage -------------------------------------------
+  // Postgres: queenbee_meta (key/value) + queenbee_push_subs.
+  // File mode: a sidecar JSON file next to the snapshot file.
+  // VAPID keys live in meta under 'vapid' (generated on first use,
+  // never committed, the private key never leaves the server);
+  // watcher state lives under 'watcher' so Render restarts do not
+  // re-send old alerts.
+  const pushFile = dataFile ? dataFile + '.push.json' : null;
+  let pushCache = null; // file mode: { meta: {}, subs: [] }
+  function loadPushFile() {
+    if (pushCache) return pushCache;
+    try { pushCache = JSON.parse(fs.readFileSync(pushFile, 'utf8')); }
+    catch { pushCache = null; }
+    if (!pushCache || typeof pushCache !== 'object') pushCache = { meta: {}, subs: [] };
+    if (!pushCache.meta || typeof pushCache.meta !== 'object') pushCache.meta = {};
+    if (!Array.isArray(pushCache.subs)) pushCache.subs = [];
+    return pushCache;
+  }
+  function savePushFile() { fs.writeFileSync(pushFile, JSON.stringify(pushCache, null, 2)); }
+  const pushStore = {
+    async getMeta(key) {
+      if (pool) {
+        const { rows } = await pool.query('SELECT value FROM queenbee_meta WHERE key = $1', [key]);
+        return rows.length ? rows[0].value : null;
+      }
+      const c = loadPushFile();
+      return Object.prototype.hasOwnProperty.call(c.meta, key) ? c.meta[key] : null;
+    },
+    async setMeta(key, value) {
+      if (pool) {
+        await pool.query(`INSERT INTO queenbee_meta (key, value) VALUES ($1, $2)
+          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+          [key, JSON.stringify(value)]);
+        return;
+      }
+      loadPushFile().meta[key] = value;
+      savePushFile();
+    },
+    async listSubs() {
+      if (pool) {
+        const { rows } = await pool.query(
+          'SELECT endpoint, p256dh, auth, label, created_at FROM queenbee_push_subs ORDER BY created_at');
+        return rows.map(r => ({ endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth,
+          label: r.label, createdAt: new Date(r.created_at).toISOString() }));
+      }
+      return loadPushFile().subs.slice();
+    },
+    async putSub(sub) {
+      if (pool) {
+        await pool.query(`INSERT INTO queenbee_push_subs (endpoint, p256dh, auth, label)
+          VALUES ($1, $2, $3, $4)
+          ON CONFLICT (endpoint) DO UPDATE SET p256dh = EXCLUDED.p256dh,
+            auth = EXCLUDED.auth, label = EXCLUDED.label`,
+          [sub.endpoint, sub.p256dh, sub.auth, sub.label || null]);
+        return;
+      }
+      const c = loadPushFile();
+      const i = c.subs.findIndex(s => s.endpoint === sub.endpoint);
+      if (i >= 0) c.subs[i] = sub; else c.subs.push(sub);
+      savePushFile();
+    },
+    async deleteSub(endpoint) {
+      if (pool) {
+        await pool.query('DELETE FROM queenbee_push_subs WHERE endpoint = $1', [endpoint]);
+        return;
+      }
+      const c = loadPushFile();
+      c.subs = c.subs.filter(s => s.endpoint !== endpoint);
+      savePushFile();
+    },
+  };
+
+  let vapidKeys = null;
+  async function ensureVapid() {
+    if (vapidKeys) return vapidKeys;
+    let stored = await pushStore.getMeta('vapid');
+    if (!stored || !stored.publicKey || !stored.privateKey) {
+      stored = loadWebPush().generateVAPIDKeys();
+      await pushStore.setMeta('vapid', stored);
+    }
+    vapidKeys = stored;
+    return vapidKeys;
+  }
+
+  const PUSH_SUBJECT = vapidSubject || process.env.VAPID_SUBJECT || 'mailto:mark@spurling.net';
+  async function defaultSend(sub, payloadText) {
+    const wp = loadWebPush();
+    const keys = await ensureVapid();
+    wp.setVapidDetails(PUSH_SUBJECT, keys.publicKey, keys.privateKey);
+    await wp.sendNotification(
+      { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payloadText);
+  }
+  const sendOne = typeof pushSender === 'function' ? pushSender : defaultSend;
+  // Sends to every subscription; subscriptions the push service has
+  // dropped (404/410) are pruned. Returns how many were delivered.
+  async function notifyAll(title, body, tag) {
+    const subs = await pushStore.listSubs();
+    if (!subs.length) return 0;
+    const payloadText = JSON.stringify({ title, body, tag });
+    let sent = 0;
+    for (const sub of subs) {
+      try { await sendOne(sub, payloadText); sent++; }
+      catch (e) {
+        if (e && (e.statusCode === 404 || e.statusCode === 410)) {
+          await pushStore.deleteSub(sub.endpoint);
+        }
+      }
+    }
+    return sent;
+  }
+
+  // ---- alert watcher ------------------------------------------------
+  const COOLDOWN_MS = 6 * 60 * 60 * 1000; // same key: at most one
+  // notification per 6 h unless it cleared in between
+  const STALE_MS = 15 * 60 * 1000;
+  async function loadWatcher() {
+    const w = await pushStore.getMeta('watcher');
+    const base = { seenEvents: [], active: {}, lastNotified: {},
+                   offlineOutstanding: false, seeded: false };
+    return (w && typeof w === 'object') ? Object.assign(base, w) : base;
+  }
+  async function saveWatcher(w) { await pushStore.setMeta('watcher', w); }
+  function eventId(e) { return [e && e.t, e && e.kind, e && e.text].join('|'); }
+
+  async function evaluateUpdate(payload) {
+    const w = await loadWatcher();
+    let dirty = false;
+    const notes = [];
+    // (a) events the watcher has not seen before. The first snapshot
+    // after a fresh start only seeds the seen list, so a hub restart
+    // never replays the boat's whole event history as notifications.
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    if (!w.seeded) {
+      w.seeded = true;
+      dirty = true;
+      for (const e of events) {
+        const id = eventId(e);
+        if (!w.seenEvents.includes(id)) w.seenEvents.push(id);
+      }
+    } else {
+      for (const e of events) {
+        const id = eventId(e);
+        if (!w.seenEvents.includes(id)) {
+          w.seenEvents.push(id);
+          dirty = true;
+          notes.push({ title: 'Queen Bee', body: String((e && e.text) || 'New event'),
+                       tag: String((e && e.kind) || 'event') });
+        }
+      }
+    }
+    if (w.seenEvents.length > 120) { w.seenEvents = w.seenEvents.slice(-120); dirty = true; }
+    // (b) inactive -> active transitions of the snapshot's own alert
+    // state: limit breaches, anchor alarm, boat-moved alarm.
+    const activeNow = {};
+    const texts = {};
+    if (Array.isArray(payload.alerts)) {
+      for (const a of payload.alerts) {
+        if (a && a.key) {
+          activeNow[a.key] = true;
+          texts[a.key] = 'Alert: ' + (a.label || a.key) + ' is ' + a.value +
+            ' (limit ' + a.limit + ')';
+        }
+      }
+    }
+    if (payload.anchor && payload.anchor.alarm === true) {
+      activeNow.anchor = true;
+      texts.anchor = 'Anchor alarm: the boat is ' +
+        Math.round(payload.anchor.distanceFt || 0) + ' ft from the anchor (limit ' +
+        Math.round(payload.anchor.radiusFt || 0) + ' ft)';
+    }
+    if (payload.moved && payload.moved.alarm === true) {
+      activeNow.moved = true;
+      texts.moved = 'Boat moved: ' + Math.round(payload.moved.distanceFt || 0) +
+        ' ft from its rest position (limit ' +
+        Math.round(payload.moved.thresholdFt || 0) + ' ft)';
+    }
+    for (const key of Object.keys(activeNow)) {
+      if (!w.active[key]) {
+        if (now() - (w.lastNotified[key] || 0) >= COOLDOWN_MS) {
+          notes.push({ title: 'Queen Bee', body: texts[key], tag: key });
+          w.lastNotified[key] = now();
+        }
+        w.active[key] = true;
+        dirty = true;
+      }
+    }
+    for (const key of Object.keys(w.active)) {
+      if (w.active[key] && !activeNow[key]) {
+        w.active[key] = false;
+        delete w.lastNotified[key]; // cleared: the cooldown resets
+        dirty = true;
+      }
+    }
+    if (w.offlineOutstanding) { w.offlineOutstanding = false; dirty = true; }
+    if (dirty) await saveWatcher(w);
+    for (const n of notes) await notifyAll(n.title, n.body, n.tag);
+  }
+
+  // Pi comms loss: one notification when the newest snapshot passes
+  // 15 minutes old, reset by the next fresh push.
+  async function checkStale() {
+    const row = await latest();
+    if (!row) return false;
+    if (now() - new Date(row.receivedAt).getTime() < STALE_MS) return false;
+    const w = await loadWatcher();
+    if (w.offlineOutstanding) return false;
+    const sent = await notifyAll('Queen Bee',
+      'No data from the Pi for over 15 minutes. The boat may be offline.', 'pi-offline');
+    if (sent > 0) {
+      w.offlineOutstanding = true;
+      await saveWatcher(w);
+      return true;
+    }
+    return false;
+  }
+  let staleTimer = null;
+  if (!disablePushTimer) {
+    staleTimer = setInterval(() => { checkStale().catch(() => {}); }, 5 * 60 * 1000);
+    if (staleTimer.unref) staleTimer.unref();
+  }
+
   async function init() {
     if (pool) {
       await pool.query(`CREATE TABLE IF NOT EXISTS qb_snapshots (
@@ -87,6 +320,17 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
       )`);
       await pool.query(`CREATE INDEX IF NOT EXISTS qb_snapshots_received_idx
         ON qb_snapshots (received_at DESC)`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS queenbee_meta (
+        key TEXT PRIMARY KEY,
+        value JSONB NOT NULL
+      )`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS queenbee_push_subs (
+        endpoint TEXT PRIMARY KEY,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        label TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
     } else {
       try { fileRows = JSON.parse(fs.readFileSync(dataFile, 'utf8')); }
       catch { fileRows = []; }
@@ -161,6 +405,10 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
           alertSettingsMatch(payload.alertSettings, cmd.settings)) {
         pendingCommand = null;
       }
+      // Web Push watcher: new events + alert transitions. A watcher
+      // failure must never fail the Pi's push.
+      try { await evaluateUpdate(payload); }
+      catch (e) { console.error('queenbee watcher:', e.message); }
       res.json({ ok: true, receivedAt });
     } catch (e) {
       res.status(500).json({ error: e.message });
@@ -224,6 +472,70 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
     }
   });
 
+  // ---- Web Push endpoints (hub sign-in) ----
+  router.get('/api/push/key', async (req, res) => {
+    try {
+      await ready;
+      const keys = await ensureVapid();
+      res.json({ publicKey: keys.publicKey });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  router.post('/api/push/subscribe', async (req, res) => {
+    try {
+      await ready;
+      const body = req.body || {};
+      const keys = body.keys || {};
+      if (typeof body.endpoint !== 'string' || !/^https:\/\//.test(body.endpoint) ||
+          typeof keys.p256dh !== 'string' || !keys.p256dh ||
+          typeof keys.auth !== 'string' || !keys.auth) {
+        return res.status(400).json({ error: 'Body must be a push subscription {endpoint, keys:{p256dh, auth}}' });
+      }
+      const label = (typeof body.label === 'string' && body.label)
+        ? body.label.slice(0, 200)
+        : String(req.headers['user-agent'] || '').slice(0, 200);
+      await pushStore.putSub({ endpoint: body.endpoint, p256dh: keys.p256dh,
+        auth: keys.auth, label, createdAt: new Date().toISOString() });
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  router.post('/api/push/unsubscribe', async (req, res) => {
+    try {
+      await ready;
+      const endpoint = req.body && req.body.endpoint;
+      if (typeof endpoint !== 'string' || !endpoint) {
+        return res.status(400).json({ error: 'Body must be {endpoint}' });
+      }
+      await pushStore.deleteSub(endpoint);
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // Test notification to the caller's own subscription (the page
+  // passes its endpoint), or to every subscription when none is given.
+  router.post('/api/push/test', async (req, res) => {
+    try {
+      await ready;
+      const endpoint = req.body && typeof req.body.endpoint === 'string' ? req.body.endpoint : null;
+      let subs = await pushStore.listSubs();
+      if (endpoint) subs = subs.filter(s => s.endpoint === endpoint);
+      if (!subs.length) return res.status(404).json({ error: 'No subscription found for this device' });
+      const payloadText = JSON.stringify({ title: 'Queen Bee',
+        body: 'Test notification: alerts from Queen Bee will arrive like this.', tag: 'test' });
+      let sent = 0;
+      for (const sub of subs) {
+        try { await sendOne(sub, payloadText); sent++; }
+        catch (e) {
+          if (e && (e.statusCode === 404 || e.statusCode === 410)) {
+            await pushStore.deleteSub(sub.endpoint);
+          } else throw e;
+        }
+      }
+      res.json({ ok: true, sent });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // The page's Refresh button: ask the boat for a fresh snapshot now.
   router.post('/api/refresh', (req, res) => {
     refreshRequestedAt = Date.now();
@@ -267,7 +579,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
 
-  return { router };
+  return { router, _push: { evaluateUpdate, checkStale, notifyAll, pushStore, ensureVapid } };
 }
 
 module.exports = { createQueenBee };
