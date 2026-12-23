@@ -250,6 +250,20 @@
   .share-row .url{display:none; word-break:break-all; color:var(--cyan);
     font-size:11.5px; flex-basis:100%;}
   .share-row .url.show{display:block;}
+
+  /* ---------- cameras: stills pushed from the boat ---------- */
+  .camgrid{display:grid; grid-template-columns:repeat(2,1fr);
+    gap:10px; margin-top:10px;}
+  @media (max-width:560px){ .camgrid{grid-template-columns:1fr;} }
+  .camtile{background:#000; border:1px solid var(--border);
+    border-radius:10px; overflow:hidden;}
+  .camtile img{width:100%; display:block; aspect-ratio:16/9;
+    object-fit:cover; background:#000;}
+  .cam-cap{display:flex; justify-content:space-between; align-items:center;
+    gap:8px; padding:6px 10px; font-size:11px; letter-spacing:1.5px;
+    color:var(--text); background:var(--panel2); font-weight:700;}
+  .cam-cap .cam-when{color:var(--muted); white-space:nowrap;}
+  .cam-cap .cam-when.stale{color:var(--amber);}
 </style>
 </head>
 <body>
@@ -289,6 +303,7 @@
     <a href="#sec-engines">ENGINES</a>
     <a href="#sec-weather">WEATHER</a>
     <a href="#sec-nav">NAVIGATION / AIS</a>
+    <a href="#sec-cameras">CAMERAS</a>
     <a class="alerts-link" href="/queenbee/alerts">ALERTS</a>
   </div>
   <div class="sectnav">
@@ -296,6 +311,7 @@
     <a href="#sec-battery">ELECTRICAL</a>
     <a href="#sec-nav">NAVIGATION</a>
     <a href="#sec-engines">ENGINES</a>
+    <a href="#sec-cameras">CAMERAS</a>
   </div>
   </div>
 
@@ -447,6 +463,14 @@
     <div class="card wide" id="enginesCard">
       <h3 style="margin:0">ENGINES &amp; GENERATOR<span class="badge-demo" id="enginesBadge">DEMO DATA</span></h3>
       <div id="enginesBody"></div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px" id="sec-cameras">
+    <div class="card wide">
+      <h3 style="margin:0">CAMERAS</h3>
+      <div class="camgrid" id="camBody"></div>
+      <div class="ev-empty" id="camEmpty">No camera stills yet</div>
     </div>
   </div>
 
@@ -958,6 +982,28 @@ function powerHistoryModel(s){
     if (pts.length >= 2) return { demo: false, pts };
   }
   return { demo: true, pts: demoPowerSeries(Date.now()) };
+}
+
+/* ---------- cameras: stills pushed up with the push cycle ----------
+   The list comes from /queenbee/api/cams.json (stream name, caption,
+   capture time); each image is /queenbee/api/cam/<name>.jpg. A still
+   older than 10 minutes shows its age instead of its capture time. */
+const CAM_STALE_MS = 10 * 60 * 1000;
+function camModel(list, nowMs){
+  if (!Array.isArray(list)) return [];
+  return list.filter(c => c && typeof c.camera === 'string' && c.camera)
+    .map(c => {
+      const capMs = Date.parse(c.capturedAt);
+      const ok = Number.isFinite(capMs);
+      const ageMs = ok ? Math.max(0, nowMs - capMs) : null;
+      const stale = ageMs != null && ageMs > CAM_STALE_MS;
+      return { camera: c.camera,
+        caption: (typeof c.caption === 'string' && c.caption) ? c.caption : c.camera,
+        capturedAt: ok ? c.capturedAt : null,
+        whenText: stale ? fmtDur(ageMs).toUpperCase() + ' OLD'
+          : (ok ? fmtDayTime(c.capturedAt) : ''),
+        stale };
+    });
 }
 
 /* ---------- tanks & engines models (demo until the sensors publish) ---------- */
@@ -1841,6 +1887,30 @@ $('shareList').addEventListener('click', async ev => {
 loadShare();
 setInterval(renderShare, 30000);
 
+let qbCams = [];
+function renderCams(){
+  const body = $('camBody');
+  if (!body) return;
+  const tiles = camModel(qbCams, Date.now());
+  $('camEmpty').style.display = tiles.length ? 'none' : '';
+  body.innerHTML = tiles.map(t =>
+    '<div class="camtile"><img src="/queenbee/api/cam/' +
+    encodeURIComponent(t.camera) + '.jpg?t=' +
+    encodeURIComponent(t.capturedAt || '') + '" alt="">' +
+    '<div class="cam-cap"><span>' + esc(t.caption.toUpperCase()) + '</span>' +
+    '<span class="cam-when' + (t.stale ? ' stale' : '') + '">' +
+    esc(t.whenText) + '</span></div></div>').join('');
+}
+async function loadCams(){
+  try {
+    const r = await fetch('/queenbee/api/cams.json', { credentials: 'same-origin' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    qbCams = Array.isArray(data.cameras) ? data.cameras : [];
+  } catch (e) { /* keep the last good tiles */ }
+  renderCams();
+}
+
 let qbReceivedAt = null;
 let qbRefreshPoll = null;
 async function load(){
@@ -1884,6 +1954,9 @@ async function load(){
 }
 load();
 setInterval(load, 60000);
+loadCams();
+setInterval(loadCams, 60000);
+setInterval(renderCams, 60000);
 
 $('refreshBtn').addEventListener('click', async () => {
   const btn = $('refreshBtn');

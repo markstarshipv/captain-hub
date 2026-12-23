@@ -292,6 +292,70 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     },
   };
 
+  // ---- camera stills storage ---------------------------------------
+  // The Pi uploads one still per boat camera on its push cycle (POST
+  // /api/camstill, push token); only the newest still per camera is
+  // kept. Postgres: queenbee_stills (image BYTEA). File mode: a
+  // sidecar JSON next to the snapshot file holding base64 images, the
+  // same pattern as the push sidecar. Stills are served ONLY behind
+  // the hub sign-in (/api/cams.json and /api/cam/<name>.jpg below);
+  // they never ride in a snapshot payload, so the share viewer's
+  // view.json cannot carry them to a link holder.
+  const stillsFile = dataFile ? dataFile + '.stills.json' : null;
+  let stillsCache = null;
+  function loadStillsFile() {
+    if (stillsCache) return stillsCache;
+    try { stillsCache = JSON.parse(fs.readFileSync(stillsFile, 'utf8')); }
+    catch { stillsCache = null; }
+    if (!stillsCache || typeof stillsCache !== 'object' || Array.isArray(stillsCache)) {
+      stillsCache = {};
+    }
+    return stillsCache;
+  }
+  function saveStillsFile() { fs.writeFileSync(stillsFile, JSON.stringify(stillsCache)); }
+  const stillStore = {
+    async put(camera, caption, capturedAt, mime, buf) {
+      if (pool) {
+        await pool.query(`INSERT INTO queenbee_stills (camera, caption, captured_at, mime, image)
+          VALUES ($1, $2, $3, $4, $5)
+          ON CONFLICT (camera) DO UPDATE SET caption = EXCLUDED.caption,
+            captured_at = EXCLUDED.captured_at, mime = EXCLUDED.mime,
+            image = EXCLUDED.image, received_at = now()`,
+          [camera, caption, capturedAt, mime, buf]);
+        return;
+      }
+      const c = loadStillsFile();
+      c[camera] = { caption, capturedAt, mime, imageB64: buf.toString('base64') };
+      saveStillsFile();
+    },
+    async get(camera) {
+      if (pool) {
+        const { rows } = await pool.query(
+          'SELECT caption, captured_at, mime, image FROM queenbee_stills WHERE camera = $1',
+          [camera]);
+        if (!rows.length) return null;
+        return { caption: rows[0].caption, mime: rows[0].mime,
+          capturedAt: new Date(rows[0].captured_at).toISOString(),
+          image: rows[0].image };
+      }
+      const rec = loadStillsFile()[camera];
+      if (!rec) return null;
+      return { caption: rec.caption, mime: rec.mime, capturedAt: rec.capturedAt,
+        image: Buffer.from(rec.imageB64, 'base64') };
+    },
+    async list() {
+      if (pool) {
+        const { rows } = await pool.query(
+          'SELECT camera, caption, captured_at FROM queenbee_stills ORDER BY camera');
+        return rows.map(r => ({ camera: r.camera, caption: r.caption,
+          capturedAt: new Date(r.captured_at).toISOString() }));
+      }
+      const c = loadStillsFile();
+      return Object.keys(c).sort().map(k => ({ camera: k,
+        caption: c[k].caption, capturedAt: c[k].capturedAt }));
+    },
+  };
+
   let vapidKeys = null;
   async function ensureVapid() {
     if (vapidKeys) return vapidKeys;
@@ -468,6 +532,14 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
         hide_location BOOLEAN NOT NULL DEFAULT false,
         expires_at TIMESTAMPTZ NOT NULL
       )`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS queenbee_stills (
+        camera TEXT PRIMARY KEY,
+        caption TEXT,
+        captured_at TIMESTAMPTZ NOT NULL,
+        received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        mime TEXT NOT NULL DEFAULT 'image/jpeg',
+        image BYTEA NOT NULL
+      )`);
     } else {
       try { fileRows = JSON.parse(fs.readFileSync(dataFile, 'utf8')); }
       catch { fileRows = []; }
@@ -551,6 +623,44 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
       res.status(500).json({ error: e.message });
     }
   });
+
+  // Camera still upload: token only, like /api/update, registered
+  // before the hub sign-in. The Pi POSTs the raw image bytes (no JSON
+  // envelope) with the camera's stream name, display caption and
+  // capture time in headers. One still per camera per push cycle;
+  // only the newest is kept (see stillStore above).
+  router.post('/api/camstill',
+    express.raw({ type: ['image/jpeg', 'image/png'], limit: '2mb' }),
+    async (req, res) => {
+      if (!tokenOk(req)) return res.status(403).json({ error: 'Forbidden' });
+      const camera = String(req.headers['x-qb-camera'] || '');
+      if (!/^[a-z0-9_]{1,64}$/.test(camera)) {
+        return res.status(400).json({ error: 'X-QB-Camera header must be a camera stream name' });
+      }
+      const body = req.body;
+      const isJpeg = Buffer.isBuffer(body) && body.length >= 100 &&
+        body[0] === 0xff && body[1] === 0xd8;
+      const isPng = Buffer.isBuffer(body) && body.length >= 100 &&
+        body[0] === 0x89 && body[1] === 0x50 && body[2] === 0x4e && body[3] === 0x47;
+      if (!isJpeg && !isPng) {
+        return res.status(400).json({ error: 'Body must be a JPEG or PNG image' });
+      }
+      let caption = '';
+      try { caption = decodeURIComponent(String(req.headers['x-qb-caption'] || '')); }
+      catch { caption = String(req.headers['x-qb-caption'] || ''); }
+      caption = caption.slice(0, 80) || camera;
+      const capMs = Date.parse(String(req.headers['x-qb-captured-at'] || ''));
+      const capturedAt = Number.isFinite(capMs)
+        ? new Date(capMs).toISOString() : new Date().toISOString();
+      try {
+        await ready;
+        await stillStore.put(camera, caption, capturedAt,
+          isPng ? 'image/png' : 'image/jpeg', body);
+        res.json({ ok: true, camera, capturedAt });
+      } catch (e) {
+        res.status(500).json({ error: e.message });
+      }
+    });
 
   // The Pi polls this (token only) for a refresh request and any pending
   // command. Superset of /api/refresh-pending, which stays for the pusher
@@ -774,6 +884,35 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     }
   });
 
+  // ---- camera stills (hub sign-in) ---------------------------------
+  // The list carries names and capture times only; the images are
+  // served one per request so the page can cache-bust on capturedAt.
+  router.get('/api/cams.json', async (req, res) => {
+    try {
+      await ready;
+      const cams = await stillStore.list();
+      res.json({ cameras: cams.map(c => ({ camera: c.camera, caption: c.caption,
+        capturedAt: c.capturedAt,
+        url: '/queenbee/api/cam/' + c.camera + '.jpg' })) });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  router.get('/api/cam/:file', async (req, res) => {
+    try {
+      await ready;
+      const name = String(req.params.file || '').replace(/\.jpg$/i, '');
+      if (!/^[a-z0-9_]{1,64}$/.test(name)) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      const still = await stillStore.get(name);
+      if (!still) return res.status(404).json({ error: 'Not found' });
+      res.set('Content-Type', still.mime || 'image/jpeg');
+      res.set('Cache-Control', 'no-store');
+      res.set('X-QB-Captured-At', still.capturedAt);
+      res.send(still.image);
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // ---- Web Push endpoints (hub sign-in) ----
   router.get('/api/push/key', async (req, res) => {
     try {
@@ -995,6 +1134,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
 
   return { router, _push: { evaluateUpdate, checkStale, notifyAll, pushStore, ensureVapid },
            _share: { active: shareActive },
+           _cams: { stillStore },
            _weather: { parseWeather, fetchHubWeather, pendingWeather } };
 }
 
