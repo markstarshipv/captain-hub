@@ -68,6 +68,8 @@
   .tide-head .h{font-size:22px; font-weight:800;}
   .tide-head .dir{color:var(--cyan); font-weight:700;}
   .tide-head .next{margin-left:auto; color:var(--amber); font-size:13px; font-weight:700;}
+  .tide-head .tide-next-big{font-size:19px; color:#ffd97a;}
+  #sec-tides .tide-head .h{font-size:28px; color:#fff;}
   .posline{font-size:13px; color:var(--muted); margin-top:8px; line-height:1.6;}
   .posline b{color:var(--text);}
   .foot-note{font-size:10px; letter-spacing:1.5px; color:var(--muted); margin-top:6px;}
@@ -233,13 +235,13 @@
     <div class="cell"><div class="lab">UPDATED</div><div class="val mut" id="stUpd">&ndash;</div></div>
   </div>
   <div class="jumpbar">
+    <a href="#sec-tides">TIDES</a>
     <a href="#sec-battery">BATTERY</a>
     <a href="#sec-shore">SHORE POWER</a>
     <a href="#sec-tanks">TANKS</a>
     <a href="#sec-engines">ENGINES</a>
     <a href="#sec-weather">WEATHER</a>
     <a href="#sec-nav">NAVIGATION / AIS</a>
-    <a href="#sec-tides">TIDES</a>
     <a class="alerts-link" href="/queenbee/alerts">ALERTS</a>
   </div>
   </div>
@@ -247,6 +249,20 @@
   <a class="pi-line" id="piLine" href="/queenbee/system"></a>
   <div class="updated" id="updatedLine">Waiting for the first update from the boat&hellip;</div>
   <div class="banner" id="staleBanner">No update has arrived in over 15 minutes. The Pi may be offline, the boat network may be down, or the boat may be away from the marina connection. The readings below are the last ones received.</div>
+
+  <div class="grid" style="margin-top:12px" id="sec-tides">
+    <div class="card wide">
+      <h3 style="margin:0">TIDE / <span id="tideStation">BROAD CREEK</span></h3>
+      <div class="tide-head">
+        <span class="h"><span id="tideHeight">&ndash;</span> <span class="dir" id="tideDir"></span></span>
+        <span class="next tide-next-big" id="tideNext"></span>
+      </div>
+      <svg id="tideChart" width="100%" height="110" viewBox="0 0 600 110" preserveAspectRatio="none" style="margin-top:8px"></svg>
+      <div class="hist-axis"><span id="tideT0"></span><span id="tideT1"></span><span id="tideT2"></span></div>
+      <div class="posline" id="posLine"></div>
+      <div class="foot-note">AS REPORTED BY THE PI ABOARD &middot; NOAA PREDICTION &middot; CURVE INTERPOLATED BETWEEN HIGH AND LOW WATERS</div>
+    </div>
+  </div>
 
   <div class="grid" id="sec-battery">
     <div class="card">
@@ -317,20 +333,6 @@
       <div class="sub" id="wxDetail">No weather reported yet.</div>
       <div class="sub" id="wxCabin" style="display:none"></div>
       <div class="foot-note">OPEN-METEO AT THE BOAT'S GPS POSITION &middot; REFRESHED EVERY 30 MIN</div>
-    </div>
-  </div>
-
-  <div class="grid" style="margin-top:12px" id="sec-tides">
-    <div class="card wide">
-      <h3 style="margin:0">TIDE / <span id="tideStation">BROAD CREEK</span></h3>
-      <div class="tide-head">
-        <span class="h"><span id="tideHeight">&ndash;</span> <span class="dir" id="tideDir"></span></span>
-        <span class="next" id="tideNext"></span>
-      </div>
-      <svg id="tideChart" width="100%" height="110" viewBox="0 0 600 110" preserveAspectRatio="none" style="margin-top:8px"></svg>
-      <div class="hist-axis"><span id="tideT0"></span><span id="tideT1"></span><span id="tideT2"></span></div>
-      <div class="posline" id="posLine"></div>
-      <div class="foot-note">AS REPORTED BY THE PI ABOARD &middot; NOAA PREDICTION &middot; CURVE INTERPOLATED BETWEEN HIGH AND LOW WATERS</div>
     </div>
   </div>
 
