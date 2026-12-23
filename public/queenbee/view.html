@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Queen Bee - Shared View</title>
+<style>
+  :root{
+    --bg:#081420; --panel:#0d2133; --panel2:#0a1a29; --border:#1c3d57;
+    --text:#e9f2f6; --muted:#7fa3b5; --cyan:#38c6da; --green:#3ddc84;
+    --amber:#f0a832; --red:#ff6b5e; --gold:#c9a86a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--bg); color:var(--text);
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh; padding:14px;}
+  .wrap{max-width:1060px; margin:0 auto;}
+  header{display:flex; align-items:center; gap:12px; padding:6px 2px 4px;}
+  .logo{height:62px; width:auto; display:block;}
+  .subtitle{font-size:10px; letter-spacing:2.5px; color:var(--muted); margin-top:5px; font-weight:700;}
+  .spacer{flex:1;}
+  .home{color:var(--muted); font-size:12px; letter-spacing:1.5px; text-decoration:none; font-weight:700;
+    background:none; border:none; cursor:pointer; font-family:inherit;}
+  .updated{font-size:12px; color:var(--muted); letter-spacing:1px; margin:6px 2px 14px;}
+  .updated b{color:var(--green);}
+  .updated.stale b{color:var(--amber);}
+  .banner{display:none; border:1px solid #6b5518; background:#241c08; color:var(--amber);
+    border-radius:10px; padding:12px 16px; font-size:13.5px; margin-bottom:14px; line-height:1.5;}
+  .banner.show{display:block;}
+
+  /* ---------- status strip ---------- */
+  .strip{position:sticky; top:0; z-index:5; display:flex; gap:6px; flex-wrap:wrap;
+    background:var(--panel2); border:1px solid var(--border); border-radius:10px;
+    padding:8px 10px; margin-bottom:12px;}
+  .strip .cell{flex:1; min-width:96px; text-align:center; padding:2px 4px;}
+  .strip .lab{font-size:8.5px; letter-spacing:1.8px; color:var(--muted); font-weight:700;}
+  .strip .val{font-size:13.5px; font-weight:800; margin-top:2px; white-space:nowrap;}
+  .val.ok{color:var(--green);} .val.warn{color:var(--amber);}
+  .val.bad{color:var(--red);} .val.mut{color:var(--muted); font-weight:600;}
+  .val.nav{color:var(--cyan);}
+
+  .grid{display:grid; gap:12px; grid-template-columns:repeat(3,1fr);}
+  .grid2{display:grid; gap:12px; grid-template-columns:repeat(2,1fr);}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:14px; padding:16px;}
+  .card h3{font-size:10.5px; letter-spacing:2px; color:var(--muted); font-weight:700; margin-bottom:6px;}
+  .big{font-size:40px; font-weight:800;}
+  .unit{font-size:19px; color:var(--muted); font-weight:600;}
+  .sub{font-size:12.5px; color:var(--muted); margin-top:5px; line-height:1.55;}
+  .sub b{color:var(--text); font-weight:600;}
+  .ok{color:var(--green); font-weight:700; letter-spacing:1px; font-size:12px;}
+  .gauge{display:block; margin:2px auto 0; width:100%; height:auto;}
+  .gauge-sm{max-width:185px;} .gauge-lg{max-width:235px;}
+  .gauge-val{text-align:center; font-size:29px; font-weight:800; margin-top:-16px;}
+  .gauge-lab{text-align:center; font-size:10.5px; letter-spacing:2px; color:var(--muted); margin-top:2px;}
+  .off{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:600;}
+  .badge-demo{display:inline-block; font-size:9.5px; letter-spacing:1.5px;
+    font-weight:700; color:var(--amber); border:1px solid #6b5518;
+    background:#241c08; border-radius:12px; padding:3px 9px; margin-left:8px;
+    vertical-align:2px;}
+  .temps{display:grid; gap:12px; grid-template-columns:repeat(3,1fr); margin-top:12px;}
+  .temp{display:flex; align-items:center; gap:11px; padding:13px 16px;}
+  .temp .lab{font-size:10px; letter-spacing:2px; color:var(--muted); font-weight:700;}
+  .temp .val{font-size:23px; font-weight:800;}
+  .temp .rh{margin-left:auto; font-size:11.5px; color:var(--muted);}
+  .wide{grid-column:1 / -1;}
+  .tide-head{display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; margin-top:8px;}
+  .tide-head .h{font-size:22px; font-weight:800;}
+  .tide-head .dir{color:var(--cyan); font-weight:700;}
+  .tide-head .next{margin-left:auto; color:var(--amber); font-size:13px; font-weight:700;}
+  .posline{font-size:13px; color:var(--muted); margin-top:8px; line-height:1.6;}
+  .posline b{color:var(--text);}
+  .foot-note{font-size:10px; letter-spacing:1.5px; color:var(--muted); margin-top:6px;}
+
+  /* ---------- tanks ---------- */
+  .tank{margin-top:11px;}
+  .tank .trow{display:flex; align-items:baseline; gap:10px;}
+  .tank .tlab{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700; flex:1;}
+  .tank .tpct{font-size:19px; font-weight:800;}
+  .tank .bar{height:12px; border-radius:6px; background:#12293d; margin-top:5px; overflow:hidden;}
+  .tank .fill{height:100%; border-radius:6px; background:var(--cyan);}
+  .tank .fill.good{background:var(--green);} .tank .fill.warn{background:var(--amber);}
+  .tank .fill.bad{background:var(--red);}
+
+  /* ---------- engines ---------- */
+  .eng-group{margin-top:6px;}
+  .eng-group + .eng-group{margin-top:16px; border-top:1px solid #12293d; padding-top:14px;}
+  .eng-head{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap;}
+  .eng-name{font-size:13px; letter-spacing:2px; font-weight:800; color:var(--gold);}
+  .eng-rpm{font-size:30px; font-weight:800;}
+  .eng-rpm .unit{font-size:14px;}
+  .eng-stats{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:9px;}
+  .eng-stat{background:var(--panel2); border:1px solid #12293d; border-radius:9px; padding:8px 10px;}
+  .eng-stat .lab{font-size:8.5px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .eng-stat .v{font-size:16.5px; font-weight:800; margin-top:2px;}
+  .eng-gauges{display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px;}
+  .eng-gcell{flex:1 1 118px; min-width:108px;}
+  .eng-gcell.main{flex:1.5 1 180px; min-width:170px;}
+  .eng-gcell .gauge{max-width:148px;}
+  .eng-gcell.main .gauge{max-width:235px;}
+  .eng-gcell .gauge-val{font-size:20px; margin-top:-12px;}
+  .eng-gcell.main .gauge-val{font-size:29px; margin-top:-16px;}
+
+  /* ---------- history & events ---------- */
+  .hist-axis{display:flex; justify-content:space-between; font-size:10px;
+    color:var(--muted); letter-spacing:1px; margin-top:4px;}
+  .ev-row{display:flex; gap:11px; padding:8px 2px; border-bottom:1px solid #12293d; align-items:baseline;}
+  .ev-dot{width:8px; height:8px; border-radius:50%; flex:none; position:relative; top:-1px;}
+  .ev-time{font-size:11.5px; color:var(--muted); white-space:nowrap; min-width:118px;}
+  .ev-text{font-size:13.5px; font-weight:600;}
+  .ev-empty{color:var(--muted); font-size:13px; padding:14px 0 6px;}
+
+  .alarm-banner{display:none; border:1px solid var(--red); background:#330d0a; color:var(--red);
+    border-radius:10px; padding:12px 16px; font-size:15px; font-weight:800; letter-spacing:1.5px;
+    margin-top:12px; text-align:center;}
+  .alarm-banner.show{display:block;}
+  .alerts-banner{display:none; background:#4a3208; border:1px solid var(--amber);
+    color:#ffe9c4; border-radius:12px; padding:12px 16px; margin:12px 0;
+    font-size:13.5px; font-weight:700; letter-spacing:1px; text-align:center; line-height:1.7;}
+  .alerts-banner.show{display:block;}
+  .al-field{display:flex; justify-content:space-between; align-items:center; gap:12px;
+    padding:7px 0; border-bottom:1px solid #12293d; font-size:11px;
+    letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .al-field input{width:104px; padding:8px 10px; border-radius:8px; text-align:right;
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    font-size:14px; font-weight:700;}
+  .pow-grand{margin-top:14px; font-size:18px; font-weight:800; letter-spacing:1px;}
+  .al-field select{width:158px; padding:8px 10px; border-radius:8px;
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    font-size:13px; font-weight:700;}
+  .energy-row{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;}
+  .energy-fig{flex:1; min-width:104px; background:var(--panel2);
+    border:1px solid var(--border); border-radius:10px; padding:10px 12px; text-align:center;}
+  .energy-fig .lab{font-size:9px; letter-spacing:1.8px; color:var(--muted); font-weight:700;}
+  .energy-fig .v{font-size:17px; font-weight:800; margin-top:3px;}
+  .energy-fig .unit{font-size:11px; color:var(--muted); font-weight:600;}
+  .energy-fig.sel{border-color:var(--gold);}
+  .energy-fig.sel .v{font-size:23px; color:var(--gold);}
+  .energy-trend{width:100%; display:block; margin-top:12px;}
+  .pi-line{font-size:11px; letter-spacing:1.5px; color:var(--muted);
+    font-weight:600; padding:0 4px 10px;}
+  a.pi-line{display:block; text-decoration:none;}
+  a.pi-line:hover{color:var(--cyan);}
+
+  #movedStatus{color:var(--muted);}
+  #movedStatus.armed{color:var(--green);}
+  #movedStatus.alarm{color:var(--red);}
+
+  .anchor-plot{width:100%; max-width:250px; display:block; margin:4px auto;}
+  .anchor-controls{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px;}
+  .anchor-controls label{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .anchor-controls input{width:86px; background:var(--panel2); border:1px solid var(--border);
+    color:var(--text); border-radius:8px; padding:8px 10px; font-size:14px; margin-left:6px;}
+  .ctl-btn{background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    padding:9px 16px; border-radius:8px; font-weight:700; letter-spacing:1.5px; font-size:12px; cursor:pointer;}
+  .ctl-btn.arm{border-color:var(--green); color:var(--green);}
+  .ctl-btn:disabled{opacity:.45; cursor:default;}
+  .cmd-status{font-size:12.5px; color:var(--amber); margin-top:9px; min-height:16px; line-height:1.5;}
+  .ais-plot{width:100%; max-width:340px; display:block; margin:6px auto 2px;}
+  .ais-table{width:100%; border-collapse:collapse; margin-top:10px; font-size:13px;}
+  .ais-table th{font-size:10px; letter-spacing:1.5px; color:var(--muted); font-weight:700;
+    text-align:left; padding:4px 8px;}
+  .ais-table td{padding:6px 8px; border-top:1px solid var(--border); vertical-align:top;}
+  .ais-table th.num, .ais-table td.num{text-align:right; white-space:nowrap;}
+  .ais-table .tname{font-weight:700;}
+  .ais-table .tsub{font-size:11px; color:var(--muted);}
+  @media (max-width:900px){ .grid{grid-template-columns:repeat(2,1fr);} }
+  @media (max-width:560px){
+    body{padding:10px;}
+    .grid{grid-template-columns:1fr 1fr;}
+    .grid2{grid-template-columns:1fr;}
+    .temps{grid-template-columns:1fr;}
+    .big{font-size:32px;}
+    .strip .cell{min-width:30%;}
+    .eng-stats{grid-template-columns:repeat(2,1fr);}
+    .ev-time{min-width:96px;}
+  }
+  /* ---------- page tabs + quick jump bar ---------- */
+  .pagetabs{display:flex; gap:8px; margin-left:16px; flex-wrap:wrap;}
+  .ptab{padding:8px 16px; border-radius:9px; border:1px solid var(--border);
+    color:var(--muted); font-size:11px; letter-spacing:2px; font-weight:700;
+    text-decoration:none; background:var(--panel2);}
+  .ptab.active{color:var(--gold); border-color:var(--gold); background:var(--panel);}
+  .topsticky{position:sticky; top:0; z-index:6;}
+  .topsticky .strip{position:static; margin-bottom:8px;}
+  .jumpbar{display:flex; gap:4px; flex-wrap:wrap; background:var(--panel2);
+    border:1px solid var(--border); border-radius:10px; padding:6px 8px;}
+  .jumpbar a{color:var(--cyan); text-decoration:none; font-size:10.5px;
+    letter-spacing:1.5px; font-weight:700; padding:5px 9px; border-radius:7px;}
+  .jumpbar a:hover{background:var(--panel);}
+  .jumpbar a.alerts-link{color:var(--gold);}
+  [id^="sec-"]{scroll-margin-top:170px;}
+  html{scroll-behavior:smooth;}
+
+  .share-note{font-size:12px; color:var(--muted); margin:0 0 10px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <img class="logo" src="/queenbee/logo.png" alt="Queen Bee 2">
+      <p class="subtitle">QUEEN BEE &middot; SHARED VIEW &middot; READ ONLY</p>
+    </div>
+  </header>
+  <p class="share-note">Live readings from Queen Bee in Hilton Head, shared by her captain. This page only displays the boat's data: it cannot change anything aboard, and the link expires on its own.</p>
+
+  <div class="strip" id="strip">
+    <div class="cell"><div class="lab">SHORE POWER</div><div class="val mut" id="stShore">&ndash;</div></div>
+    <div class="cell"><div class="lab">BATTERY</div><div class="val mut" id="stBatt">&ndash;</div></div>
+    <div class="cell"><div class="lab">DEPTH</div><div class="val nav" id="stDepth">&ndash;</div></div>
+    <div class="cell"><div class="lab">NETWORK</div><div class="val mut" id="stNet">&ndash;</div></div>
+    <div class="cell"><div class="lab">ALARMS</div><div class="val mut" id="stAlarms">&ndash;</div></div>
+    <div class="cell"><div class="lab">UPDATED</div><div class="val mut" id="stUpd">&ndash;</div></div>
+  </div>
+  <div class="updated" id="updatedLine">Waiting for the first update from the boat&hellip;</div>
+  <div class="banner" id="staleBanner">No update has arrived in over 15 minutes. The readings below are the last ones received.</div>
+
+  <div class="grid" id="sec-battery">
+    <div class="card">
+      <h3>BATTERY &middot; STATE OF CHARGE</h3>
+      <svg class="gauge gauge-lg" id="gaugeSoc" viewBox="0 0 170 118"></svg>
+      <div class="gauge-val" id="socVal">&ndash;</div>
+      <div class="gauge-lab" id="socState">HOUSE BANK</div>
+    </div>
+    <div class="card">
+      <h3>HOUSE VOLTAGE</h3>
+      <svg class="gauge gauge-sm" id="gaugeVolts" viewBox="0 0 170 118"></svg>
+      <div class="gauge-val" id="voltsVal">&ndash;</div>
+      <div class="gauge-lab">HOUSE BANK</div>
+    </div>
+    <div class="card">
+      <h3>HOUSE CURRENT</h3>
+      <svg class="gauge gauge-sm" id="gaugeAmps" viewBox="0 0 170 118"></svg>
+      <div class="gauge-val" id="ampsVal">&ndash;</div>
+      <div class="gauge-lab" id="ampsState">&nbsp;</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card" id="sec-tanks">
+      <h3 style="margin:0">TANK LEVELS<span class="badge-demo" id="tanksBadge">DEMO DATA</span></h3>
+      <div id="tanksBody"></div>
+      <div class="foot-note">PHASE 2 SENSORS REPLACE THE DEMO LEVELS WITH LIVE READINGS</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px" id="sec-shore">
+    <div class="card wide">
+      <h3 style="margin:0">SHORE POWER<span class="badge-demo" id="powerBadge">DEMO DATA</span></h3>
+      <div id="powerBody"></div>
+      <div class="foot-note">TWO PZEM-004T MODULES ON THE SALON ESP32, ONE PER LEG &middot; AS PUSHED BY THE PI &middot; DEMO UNTIL THEY PUBLISH</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card">
+      <h3>DEPTH</h3>
+      <div class="big"><span id="depthVal">&ndash;</span><span class="unit"> ft</span></div>
+      <div class="sub">Below the sounder. Also in the strip above, on every screen.</div>
+    </div>
+    <div class="card" style="grid-column:span 2" id="sec-weather">
+      <h3>WEATHER</h3>
+      <div class="tide-head" style="margin-top:2px">
+        <span class="h" id="wxCond">&ndash;</span>
+        <span class="next" id="wxTemp"></span>
+      </div>
+      <div class="sub" id="wxDetail">No weather reported yet.</div>
+      <div class="sub" id="wxCabin" style="display:none"></div>
+      <div class="foot-note">OPEN-METEO AT THE BOAT'S GPS POSITION &middot; REFRESHED EVERY 30 MIN</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px" id="sec-tides">
+    <div class="card wide">
+      <h3 style="margin:0">TIDE / <span id="tideStation">BROAD CREEK</span></h3>
+      <div class="tide-head">
+        <span class="h"><span id="tideHeight">&ndash;</span> <span class="dir" id="tideDir"></span></span>
+        <span class="next" id="tideNext"></span>
+      </div>
+      <svg id="tideChart" width="100%" height="110" viewBox="0 0 600 110" preserveAspectRatio="none" style="margin-top:8px"></svg>
+      <div class="hist-axis"><span id="tideT0"></span><span id="tideT1"></span><span id="tideT2"></span></div>
+      <div class="posline" id="posLine"></div>
+      <div class="foot-note">AS REPORTED BY THE PI ABOARD &middot; NOAA PREDICTION &middot; CURVE INTERPOLATED BETWEEN HIGH AND LOW WATERS</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px" id="sec-nav">
+    <div class="card wide">
+      <h3 style="margin:0">AIS TARGETS</h3>
+      <svg class="ais-plot" id="aisPlot" viewBox="0 0 300 300" role="img" aria-label="AIS target plot"></svg>
+      <div class="posline" id="aisEmpty">No AIS targets reported.</div>
+      <table class="ais-table" id="aisTable" style="display:none">
+        <thead><tr>
+          <th>VESSEL</th><th class="num">RANGE</th><th class="num">BRG</th>
+          <th class="num">SOG</th><th class="num">COG</th><th class="num">AGE</th>
+        </tr></thead>
+        <tbody id="aisBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px" id="sec-engines">
+    <div class="card wide">
+      <h3 style="margin:0">ENGINES &amp; GENERATOR<span class="badge-demo" id="enginesBadge">DEMO DATA</span></h3>
+      <div id="enginesBody"></div>
+      <div class="foot-note">PHASE 3 SENSORS REPLACE THE DEMO READINGS WITH LIVE GAUGES</div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- gauge helper: 240-degree arc gauge with scale ticks ---------- */
+function polar(cx, cy, r, deg){
+  const rad = (deg - 90) * Math.PI / 180;
+  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+}
+function arcPath(cx, cy, r, fromDeg, toDeg){
+  const [sx, sy] = polar(cx, cy, r, fromDeg);
+  const [ex, ey] = polar(cx, cy, r, toDeg);
+  return `M ${sx} ${sy} A ${r} ${r} 0 ${(toDeg - fromDeg) > 180 ? 1 : 0} 1 ${ex} ${ey}`;
+}
+function drawGauge(svg, value, min, max, color, zones){
+  if (!svg) return;
+  const cx = 85, cy = 82, r = 62, start = -120, sweep = 240;
+  let out = `<path d="${arcPath(cx, cy, r, start, start + sweep)}" fill="none" stroke="#12293d" stroke-width="7" stroke-linecap="round"/>`;
+  (zones || []).forEach(z => {
+    const a0 = start + Math.max(0, Math.min(1, (z.from - min) / (max - min))) * sweep;
+    const a1 = start + Math.max(0, Math.min(1, (z.to - min) / (max - min))) * sweep;
+    out += `<path d="${arcPath(cx, cy, r, a0, Math.max(a0 + 0.5, a1))}" fill="none" stroke="${z.color}" stroke-width="7" opacity="0.45"/>`;
+  });
+  for (let i = 0; i <= 8; i++){
+    const ang = start + i * sweep / 8;
+    const [x1, y1] = polar(cx, cy, r - 11, ang);
+    const [x2, y2] = polar(cx, cy, r - 17, ang);
+    out += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#7fa3b5" stroke-width="1"/>`;
+  }
+  const [lx1, ly1] = polar(cx, cy, r - 28, start);
+  const [lx2, ly2] = polar(cx, cy, r - 28, start + sweep);
+  out += `<text x="${lx1.toFixed(1)}" y="${(ly1 + 3).toFixed(1)}" fill="#7fa3b5" font-size="8.5" text-anchor="middle">${min}</text>`;
+  out += `<text x="${lx2.toFixed(1)}" y="${(ly2 + 3).toFixed(1)}" fill="#7fa3b5" font-size="8.5" text-anchor="middle">${max}</text>`;
+  if (typeof value === 'number' && isFinite(value)){
+    const frac = Math.max(0, Math.min(1, (value - min) / (max - min)));
+    const ang = start + frac * sweep;
+    const [nx, ny] = polar(cx, cy, r - 14, ang);
+    out += `<path d="${arcPath(cx, cy, r, start, Math.max(start + 1, ang))}" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round"/>` +
+      `<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="#e9f2f6" stroke-width="3" stroke-linecap="round"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="5" fill="#e9f2f6"/>`;
+  }
+  svg.innerHTML = out;
+}
+const SOC_ZONES = [{from: 0, to: 20, color: '#ff6b5e'}, {from: 20, to: 40, color: '#f0a832'}];
+const VOLT_ZONES = [{from: 10, to: 11.8, color: '#ff6b5e'}, {from: 11.8, to: 12.2, color: '#f0a832'}, {from: 15, to: 16, color: '#ff6b5e'}];
+function socColor(soc){
+  if (typeof soc !== 'number') return '#7fa3b5';
+  return soc < 20 ? '#ff6b5e' : (soc < 40 ? '#f0a832' : '#3ddc84');
+}
+function voltsColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 11.8 || v > 15) return '#ff6b5e';
+  if (v < 12.2) return '#f0a832';
+  return '#38c6da';
+}
+function ampsColor(a){
+  if (typeof a !== 'number') return '#7fa3b5';
+  return a > 0.3 ? '#3ddc84' : '#38c6da';
+}
+
+/* ---------- engine gauge specs (ranges + zone colors) ---------- */
+const RPM_ZONES = [{from: 2600, to: 2800, color: '#f0a832'}, {from: 2800, to: 3000, color: '#ff6b5e'}];
+const COOLANT_ZONES = [{from: 195, to: 205, color: '#f0a832'}, {from: 205, to: 220, color: '#ff6b5e'}];
+const OIL_ZONES = [{from: 0, to: 15, color: '#ff6b5e'}, {from: 15, to: 25, color: '#f0a832'}];
+const GEN_VOLT_ZONES = [{from: 100, to: 110, color: '#ff6b5e'}, {from: 110, to: 115, color: '#f0a832'}, {from: 125, to: 130, color: '#f0a832'}, {from: 130, to: 140, color: '#ff6b5e'}];
+const HZ_ZONES = [{from: 55, to: 58, color: '#ff6b5e'}, {from: 58, to: 59, color: '#f0a832'}, {from: 61, to: 62, color: '#f0a832'}, {from: 62, to: 65, color: '#ff6b5e'}];
+const LOAD_ZONES = [{from: 80, to: 95, color: '#f0a832'}, {from: 95, to: 100, color: '#ff6b5e'}];
+function rpmColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v > 2800 ? '#ff6b5e' : (v > 2600 ? '#f0a832' : '#3ddc84');
+}
+function coolantColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v > 205 ? '#ff6b5e' : (v > 195 ? '#f0a832' : '#3ddc84');
+}
+function oilColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v < 15 ? '#ff6b5e' : (v < 25 ? '#f0a832' : '#3ddc84');
+}
+function engVoltsColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 11.8 || v > 15) return '#ff6b5e';
+  if (v < 12.2) return '#f0a832';
+  return '#3ddc84';
+}
+function genVoltsColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 110 || v > 130) return '#ff6b5e';
+  if (v < 115 || v > 125) return '#f0a832';
+  return '#3ddc84';
+}
+function hzColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 58 || v > 62) return '#ff6b5e';
+  if (v < 59 || v > 61) return '#f0a832';
+  return '#3ddc84';
+}
+function loadColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v > 95 ? '#ff6b5e' : (v > 80 ? '#f0a832' : '#3ddc84');
+}
+
+/* ---------- small pure helpers ---------- */
+function escText(v){
+  return String(v == null ? '' : v).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function esc(x){ return escText(x); }
+function compass(deg){
+  if (typeof deg !== 'number' || !isFinite(deg)) return '';
+  const pts = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  return pts[Math.round(deg / 22.5) % 16];
+}
+function fmtClock(d){
+  let h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, '0');
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return h + ':' + m + ' ' + ap;
+}
+function fmtDayTime(iso){
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
+  return mon + ' ' + d.getDate() + ' · ' + fmtClock(d);
+}
+function fmtDur(ms){
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 60) return min + 'm';
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h < 24) return m ? h + 'h ' + m + 'm' : h + 'h';
+  return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+}
+function rangeBearing(lat1, lon1, lat2, lon2){
+  const R = 3440.065; // earth radius, nautical miles
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dLon / 2) ** 2;
+  const nm = 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  const y = Math.sin(dLon) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dLon);
+  let brg = Math.atan2(y, x) * 180 / Math.PI;
+  if (brg < 0) brg += 360;
+  return { nm, brg };
+}
+function ageMinText(sec){
+  if (typeof sec !== 'number' || !isFinite(sec)) return '–';
+  if (sec < 90) return 'now';
+  const m = Math.round(sec / 60);
+  return m + ' min';
+}
+function num(v, dp){
+  return (typeof v === 'number' && isFinite(v)) ? v.toFixed(dp) : null;
+}
+function agoText(sec){
+  if (sec == null) return null;
+  if (sec < 90) return 'just now';
+  const m = Math.round(sec / 60);
+  if (m < 60) return m + (m === 1 ? ' minute' : ' minutes') + ' ago';
+  const h = Math.floor(m / 60);
+  return h + (h === 1 ? ' hour' : ' hours') + ' ' + (m % 60) + ' min ago';
+}
+
+/* ---------- tides: countdown + 24 h curve (cosine interpolation,
+   the same math the Pi's collector uses between high/low waters) ---------- */
+function tideEventsOf(s){
+  const evs = (s.tides && Array.isArray(s.tides.events)) ? s.tides.events : [];
+  return evs.filter(e => e && typeof e.heightFt === 'number' && !isNaN(Date.parse(e.time)))
+    .map(e => ({ type: e.type, heightFt: e.heightFt, ms: Date.parse(e.time) }))
+    .sort((a, b) => a.ms - b.ms);
+}
+function tideHeightAt(events, t){
+  if (!events.length) return null;
+  if (t <= events[0].ms) return events[0].heightFt;
+  if (t >= events[events.length - 1].ms) return events[events.length - 1].heightFt;
+  for (let i = 0; i < events.length - 1; i++){
+    const a = events[i], b = events[i + 1];
+    if (t >= a.ms && t <= b.ms){
+      const frac = (t - a.ms) / (b.ms - a.ms);
+      return a.heightFt + (b.heightFt - a.heightFt) * (1 - Math.cos(Math.PI * frac)) / 2;
+    }
+  }
+  return null;
+}
+function tideCountdownText(events, nowMs){
+  const nxt = events.find(e => e.ms > nowMs);
+  if (!nxt) return null;
+  const label = nxt.type === 'H' ? 'High tide' : 'Low tide';
+  return label + ' ' + fmtClock(new Date(nxt.ms)) + ' in ' + fmtDur(nxt.ms - nowMs);
+}
+function tideCurvePoints(events, nowMs, W, H){
+  if (!events.length) return null;
+  const day = new Date(nowMs);
+  day.setHours(0, 0, 0, 0);
+  const t0 = day.getTime(), t1 = t0 + 24 * 3600 * 1000;
+  const samples = [];
+  for (let i = 0; i <= 48; i++){
+    const t = t0 + (t1 - t0) * i / 48;
+    samples.push({ t, h: tideHeightAt(events, t) });
+  }
+  const hs = samples.map(p => p.h).filter(h => h != null);
+  if (!hs.length) return null;
+  let lo = Math.min.apply(null, hs), hi = Math.max.apply(null, hs);
+  lo -= 0.5; hi += 0.5;
+  const X = t => ((t - t0) / (t1 - t0) * W).toFixed(1);
+  const Y = h => (H - (h - lo) / (hi - lo) * (H - 14) - 7).toFixed(1);
+  const pts = samples.filter(p => p.h != null).map(p => X(p.t) + ',' + Y(p.h)).join(' ');
+  const nowH = tideHeightAt(events, nowMs);
+  return { pts, nowX: X(nowMs), nowY: nowH != null ? Y(nowH) : null, lo, hi };
+}
+
+/* ---------- electrical history + discharge estimate ---------- */
+function historyPaths(hist, W, H){
+  const pts = (Array.isArray(hist) ? hist : [])
+    .filter(p => p && !isNaN(Date.parse(p.t)))
+    .map(p => ({ ms: Date.parse(p.t), soc: p.soc, volts: p.volts, amps: p.amps }))
+    .sort((a, b) => a.ms - b.ms);
+  if (pts.length < 2) return null;
+  let t0 = pts[0].ms, t1 = pts[pts.length - 1].ms;
+  if (t1 - t0 < 3600 * 1000) t0 = t1 - 3600 * 1000;
+  const X = t => ((t - t0) / (t1 - t0) * W).toFixed(1);
+  const line = (key, lo, hi) => {
+    let d = '', pen = false;
+    pts.forEach(p => {
+      const v = p[key];
+      if (typeof v !== 'number'){ pen = false; return; }
+      const y = (H - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (H - 16) - 8).toFixed(1);
+      d += (pen ? ' L' : ' M') + X(p.ms) + ' ' + y;
+      pen = true;
+    });
+    return d;
+  };
+  return { volts: line('volts', 10, 15), amps: line('amps', -30, 30), t0, t1 };
+}
+function avgAmpsRecent(hist, nowMs, minutes){
+  const from = nowMs - minutes * 60000;
+  const vals = (Array.isArray(hist) ? hist : [])
+    .filter(p => p && typeof p.amps === 'number' && Date.parse(p.t) >= from && Date.parse(p.t) <= nowMs + 60000)
+    .map(p => p.amps);
+  if (!vals.length) return null;
+  return vals.reduce((a, b) => a + b, 0) / vals.length;
+}
+function dischargeEstimate(soc, ampsAvg, capacityAh){
+  if (typeof capacityAh !== 'number' || capacityAh <= 0) return null;
+  if (typeof soc !== 'number' || typeof ampsAvg !== 'number') return null;
+  if (ampsAvg >= -0.5) return null;
+  return (soc / 100 * capacityAh) / (-ampsAvg);
+}
+
+/* ---------- anchor plot model: track against the anchor circle ---------- */
+function anchorPlotModel(anchor, gps){
+  const C = 110, R = 88;
+  const out = { cx: C, cy: C, r: R, pts: [], boat: null,
+    armed: !!(anchor && anchor.armed), alarm: !!(anchor && anchor.alarm) };
+  if (!anchor || typeof anchor.lat !== 'number' || typeof anchor.lon !== 'number') return out;
+  const radius = typeof anchor.radiusFt === 'number' && anchor.radiusFt > 0 ? anchor.radiusFt : 150;
+  const rel = (lat, lon) => {
+    const rb = rangeBearing(anchor.lat, anchor.lon, lat, lon);
+    const distFt = rb.nm * 6076.12;
+    const rr = Math.min(distFt, radius) / radius * R;
+    const rad = rb.brg * Math.PI / 180;
+    return { x: C + rr * Math.sin(rad), y: C - rr * Math.cos(rad), distFt };
+  };
+  out.pts = (Array.isArray(anchor.track) ? anchor.track : [])
+    .filter(p => p && typeof p.lat === 'number' && typeof p.lon === 'number')
+    .map(p => rel(p.lat, p.lon));
+  if (gps && typeof gps.lat === 'number' && typeof gps.lon === 'number')
+    out.boat = rel(gps.lat, gps.lon);
+  return out;
+}
+
+/* ---------- status strip model ---------- */
+function stripModel(s, live, opts){
+  const b = s.battery || {};
+  const m = {};
+  if (s.shore && typeof s.shore.connected === 'boolean'){
+    m.shore = s.shore.connected
+      ? { t: s.shore.source === 'generator' ? 'GENERATOR' : 'SHORE ON', cls: 'ok' }
+      : { t: 'SHORE OFF', cls: 'bad' };
+  } else m.shore = { t: 'NOT INSTALLED', cls: 'mut' };
+  if (s.power && typeof s.power === 'object'){
+    const pm = powerModel(s);
+    if (pm.totalAmps != null)
+      m.shore = { t: 'SHORE ' + pm.totalAmps.toFixed(1) + ' A',
+        cls: pm.totalAmps > 48 ? 'bad' : (pm.totalAmps > 40 ? 'warn' : 'ok') };
+  }
+  if (typeof b.soc === 'number'){
+    const word = b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'LOAD' : 'FLOAT');
+    m.batt = { t: Math.round(b.soc) + '% · ' + word,
+      cls: b.soc < 20 ? 'bad' : (b.soc < 40 ? 'warn' : 'ok') };
+  } else m.batt = { t: '–', cls: 'mut' };
+  if (typeof s.depthFt === 'number') m.depth = { t: s.depthFt.toFixed(1) + ' FT', cls: 'nav' };
+  else m.depth = live ? { t: 'OFFLINE', cls: 'mut' } : { t: '–', cls: 'mut' };
+  m.net = s.network
+    ? { t: String(s.network).toUpperCase() + (live ? ' · LIVE' : ' · DEMO'), cls: live ? 'ok' : 'mut' }
+    : { t: '–', cls: 'mut' };
+  if (s.anchor && s.anchor.alarm) m.alarms = { t: 'ANCHOR ALARM', cls: 'bad' };
+  else if (s.moved && s.moved.alarm) m.alarms = { t: 'BOAT MOVED', cls: 'bad' };
+  else if (opts && opts.stale) m.alarms = { t: 'PI OFFLINE', cls: 'bad' };
+  else if (Array.isArray(s.alerts) && s.alerts.length)
+    m.alarms = { t: s.alerts.length + (s.alerts.length === 1 ? ' ALERT' : ' ALERTS'), cls: 'bad' };
+  else if (typeof b.soc === 'number' && b.soc < 20) m.alarms = { t: 'LOW BATTERY', cls: 'bad' };
+  else m.alarms = { t: 'NO ALARMS', cls: 'ok' };
+  m.upd = s.sentAt && !isNaN(Date.parse(s.sentAt))
+    ? { t: fmtClock(new Date(s.sentAt)), cls: 'mut' } : { t: '–', cls: 'mut' };
+  return m;
+}
+
+/* ---------- tanks & engines models (demo until the sensors publish) ---------- */
+const DEMO_TANKS = { freshPct: 68, blackPct: 32, fuelPct: 74 };
+function tanksModel(s){
+  const src = (s.tanks && typeof s.tanks === 'object') ? s.tanks : DEMO_TANKS;
+  const row = (lab, pct, kind) => {
+    if (typeof pct !== 'number') return { lab, pct: null, cls: '' };
+    let cls = 'good';
+    if (kind === 'black') cls = pct >= 90 ? 'bad' : (pct >= 75 ? 'warn' : '');
+    else cls = pct < 15 ? 'bad' : (pct < 30 ? 'warn' : 'good');
+    return { lab, pct: Math.max(0, Math.min(100, Math.round(pct))), cls };
+  };
+  return { demo: !s.tanks, rows: [
+    row('FRESH WATER', src.freshPct, 'fresh'),
+    row('BLACK WATER', src.blackPct, 'black'),
+    row('FUEL', src.fuelPct, 'fuel')] };
+}
+const DEMO_ENGINES = {
+  port: { rpm: 1820, coolantF: 178, oilPsi: 57, volts: 14.2, hours: 1243.6 },
+  starboard: { rpm: 1845, coolantF: 181, oilPsi: 59, volts: 14.1, hours: 1241.2 },
+  generator: { rpm: 1800, coolantF: 174, oilPsi: 62, volts: 120, hz: 60.0, loadPct: 38, hours: 412.5 }
+};
+function enginesModel(s){
+  const src = (s.engines && typeof s.engines === 'object') ? s.engines : DEMO_ENGINES;
+  const num = v => typeof v === 'number' ? v : null;
+  const grp = (name, e, gen) => {
+    if (!e || typeof e !== 'object') return { name, missing: true };
+    const stats = [
+      ['COOLANT', typeof e.coolantF === 'number' ? Math.round(e.coolantF) + ' °F' : '–'],
+      ['OIL PRESSURE', typeof e.oilPsi === 'number' ? Math.round(e.oilPsi) + ' PSI' : '–'],
+      [gen ? 'AC VOLTAGE' : 'VOLTAGE', typeof e.volts === 'number' ? e.volts + ' V' : '–'],
+    ];
+    if (gen){
+      stats.push(['FREQUENCY', typeof e.hz === 'number' ? e.hz.toFixed(1) + ' HZ' : '–']);
+      stats.push(['LOAD', typeof e.loadPct === 'number' ? Math.round(e.loadPct) + ' %' : '–']);
+    }
+    stats.push(['HOURS', typeof e.hours === 'number' ? e.hours.toFixed(1) : '–']);
+    return { name, gen, rpm: typeof e.rpm === 'number' ? Math.round(e.rpm) : null,
+      coolantF: num(e.coolantF), oilPsi: num(e.oilPsi), volts: num(e.volts),
+      hz: num(e.hz), loadPct: num(e.loadPct), stats };
+  };
+  return { demo: !s.engines, groups: [
+    grp('PORT ENGINE', src.port, false),
+    grp('STARBOARD ENGINE', src.starboard, false),
+    grp('GENERATOR', src.generator, true)] };
+}
+/* ---------- shore power model (PZEM legs; demo until they publish) ---------- */
+const DEMO_POWER = {
+  l1: { volts: 119.8, amps: 6.4, watts: 742, hz: 60.0, pf: 0.97, kwh: 12.4 },
+  l2: { volts: 120.6, amps: 3.1, watts: 355, hz: 60.0, pf: 0.95, kwh: 8.1 }
+};
+const DEMO_ENERGY_DAILY = (() => {
+  const base = [6.2, 5.8, 7.1, 6.6, 5.4, 8.2, 9.0, 6.8, 5.9, 6.4,
+                7.7, 5.2, 6.1, 8.8, 7.3, 6.0, 5.6, 7.9, 8.4, 6.7,
+                5.5, 6.9, 7.2, 5.7, 6.3, 8.1, 7.6, 6.5, 5.8, 4.6];
+  const today = new Date();
+  return base.map((kwh, i) => ({
+    date: new Date(today.getTime() - (29 - i) * 86400e3).toISOString().slice(0, 10),
+    kwh }));
+})();
+const DEMO_ENERGY = {
+  today: { l1: 3.2, l2: 1.4, combined: 4.6 },
+  d7: { l1: 21.5, l2: 9.8, combined: 31.3 },
+  d30: { l1: 88.4, l2: 41.2, combined: 129.6 },
+  total: { l1: 412.6, l2: 238.9, combined: 651.5 },
+  daily: DEMO_ENERGY_DAILY,
+};
+function powerModel(s){
+  const src = (s.power && typeof s.power === 'object') ? s.power : DEMO_POWER;
+  const leg = raw => {
+    const e = (raw && typeof raw === 'object') ? raw : {};
+    const num = v => typeof v === 'number' ? v : null;
+    return { volts: num(e.volts), amps: num(e.amps), watts: num(e.watts),
+             hz: num(e.hz), pf: num(e.pf), kwh: num(e.kwh) };
+  };
+  const l1 = leg(src.l1), l2 = leg(src.l2);
+  const sum = (a, b) => (a != null || b != null) ? (a || 0) + (b || 0) : null;
+  const per = raw => {
+    const e = (raw && typeof raw === 'object') ? raw : {};
+    const num = v => typeof v === 'number' ? v : null;
+    return { l1: num(e.l1), l2: num(e.l2), combined: num(e.combined) };
+  };
+  const energy = !s.power ? DEMO_ENERGY : {
+    today: per(src.kwhToday), d7: per(src.kwh7d), d30: per(src.kwh30d),
+    total: per(src.kwhTotal),
+    daily: Array.isArray(src.energyDaily) ? src.energyDaily : [],
+  };
+  const viewRaw = s.alertSettings && s.alertSettings.energyView;
+  const energyView = ['total', 'week', 'month', 'trend'].includes(viewRaw) ? viewRaw : 'total';
+  return { demo: !s.power, l1, l2,
+           totalWatts: sum(l1.watts, l2.watts), totalAmps: sum(l1.amps, l2.amps),
+           energy, energyView };
+}
+function shoreAmpsColor(a){
+  if (typeof a !== 'number') return '#7fa3b5';
+  return a > 48 ? '#ff6b5e' : (a > 40 ? '#f0a832' : '#3ddc84');
+}
+const SHORE_AMP_ZONES = [{from: 40, to: 48, color: '#f0a832'}, {from: 48, to: 50, color: '#ff6b5e'}];
+
+/* ---------- Pi self-instrumentation ---------- */
+function piModel(s){
+  const p = (s.pi && typeof s.pi === 'object') ? s.pi : null;
+  if (!p) return null;
+  const num = v => typeof v === 'number' ? v : null;
+  return { load1: num(p.cpuLoad1), load5: num(p.load5), load15: num(p.load15),
+    memPct: num(p.memPct), memUsedMb: num(p.memUsedMb), memTotalMb: num(p.memTotalMb),
+    tempC: num(p.tempC), diskPct: num(p.diskPct),
+    diskUsedGb: num(p.diskUsedGb), diskTotalGb: num(p.diskTotalGb),
+    uptimeSec: num(p.uptimeSec),
+    services: (p.services && typeof p.services === 'object') ? p.services : null };
+}
+function piTempColor(t){
+  if (typeof t !== 'number') return '#7fa3b5';
+  return t > 80 ? '#ff6b5e' : (t > 70 ? '#f0a832' : '#e9f2f6');
+}
+function piLineHtml(s){
+  const m = piModel(s);
+  if (!m) return '<span class="off">PI SYSTEM NOT REPORTED</span>';
+  const seg = v => v == null ? '<span class="off">\u2013</span>' : v;
+  return 'PI \u00b7 CPU LOAD ' + seg(m.load1 != null ? m.load1.toFixed(2) : null) +
+    ' \u00b7 RAM ' + seg(m.memPct != null ? Math.round(m.memPct) + '%' : null) +
+    ' \u00b7 <span style="color:' + piTempColor(m.tempC) + '">TEMP ' +
+    (m.tempC != null ? m.tempC.toFixed(0) + '\u00b0C' : '\u2013') + '</span>' +
+    ' \u00b7 DISK ' + seg(m.diskPct != null ? Math.round(m.diskPct) + '%' : null);
+}
+
+/* ---------- alert limits (echoed by the Pi as alertSettings) ---------- */
+const ALERT_FIELDS = [
+  ['socLowPct', 'HOUSE BATTERY LOW (%)'],
+  ['voltsLow', 'HOUSE VOLTAGE LOW (V)'],
+  ['voltsHigh', 'HOUSE VOLTAGE HIGH (V)'],
+  ['blackHighPct', 'BLACK WATER HIGH (%)'],
+  ['freshLowPct', 'FRESH WATER LOW (%)'],
+  ['fuelLowPct', 'FUEL LOW (%)'],
+  ['roomTempHighF', 'ROOM TEMP HIGH (\u00b0F)'],
+  ['humidityHighPct', 'HUMIDITY HIGH (%)'],
+  ['coolantHighF', 'COOLANT HIGH (\u00b0F)'],
+  ['oilLowPsi', 'OIL PRESSURE LOW (PSI)'],
+];
+const ALERT_UNITS = { socLowPct: '%', voltsLow: ' V', voltsHigh: ' V',
+  blackHighPct: '%', freshLowPct: '%', fuelLowPct: '%',
+  roomTempHighF: ' \u00b0F', humidityHighPct: '%', coolantHighF: ' \u00b0F',
+  oilLowPsi: ' psi' };
+const ALERT_LOW_KEYS = new Set(['socLowPct', 'voltsLow', 'freshLowPct', 'fuelLowPct', 'oilLowPsi']);
+function fmtNum(v){
+  return typeof v === 'number' ? String(Math.round(v * 100) / 100) : '\u2013';
+}
+function alertText(a){
+  const base = String(a.key || '').split(':')[0];
+  const unit = ALERT_UNITS[base] || '';
+  const verb = ALERT_LOW_KEYS.has(base) ? 'below' : 'above';
+  return a.label + ' ' + fmtNum(a.value) + unit + ' ' + verb + ' ' +
+    fmtNum(a.limit) + unit + ' limit';
+}
+function alertSettingsMatch(a, b){
+  if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return false;
+  const nums = ALERT_FIELDS.every(([k]) => {
+    const x = typeof a[k] === 'number' ? a[k] : null;
+    const y = typeof b[k] === 'number' ? b[k] : null;
+    return x === y || (x !== null && y !== null && Math.abs(x - y) < 1e-9);
+  });
+  const view = o => ['total', 'week', 'month', 'trend'].includes(o.energyView) ? o.energyView : null;
+  return nums && view(a) === view(b);
+}
+function eventsModel(s){
+  const evs = Array.isArray(s.events) ? s.events : [];
+  return evs.filter(e => e && e.text).map(e => {
+    const kind = String(e.kind || '');
+    let color = '#7fa3b5';
+    if (kind === 'alert' || /(alarm|low|lost)$/.test(kind) || kind.endsWith('-alarm')) color = '#ff6b5e';
+    else if (kind.endsWith('-ok')) color = '#3ddc84';
+    return { timeText: fmtDayTime(e.t), text: String(e.text), color };
+  });
+}
+</script>
+
+<script>
+/* ================= renderers ================= */
+const $ = id => document.getElementById(id);
+const OFFLINE = '<span class="off">SENSOR OFFLINE</span>';
+const NOTINST = '<span class="off">NOT INSTALLED</span>';
+
+function renderStrip(s, stale){
+  const m = stripModel(s, true, { stale });
+  const put = (id, f) => { const el = $(id); el.textContent = f.t; el.className = 'val ' + f.cls; };
+  put('stShore', m.shore); put('stBatt', m.batt); put('stDepth', m.depth);
+  put('stNet', m.net); put('stAlarms', m.alarms); put('stUpd', m.upd);
+}
+
+function renderGauges(s){
+  const b = s.battery || {};
+  drawGauge($('gaugeSoc'), typeof b.soc === 'number' ? b.soc : null, 0, 100, socColor(b.soc), SOC_ZONES);
+  drawGauge($('gaugeVolts'), typeof b.volts === 'number' ? b.volts : null, 10, 16, voltsColor(b.volts), VOLT_ZONES);
+  drawGauge($('gaugeAmps'), typeof b.amps === 'number' ? b.amps : null, -20, 20, ampsColor(b.amps));
+  const socEl = $('socVal');
+  socEl.textContent = typeof b.soc === 'number' ? Math.round(b.soc) + ' %' : '–';
+  socEl.style.color = socColor(b.soc);
+  $('socState').textContent = typeof b.amps === 'number'
+    ? (b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'DISCHARGING' : 'FLOAT')) : 'HOUSE BANK';
+  const vEl = $('voltsVal');
+  vEl.textContent = typeof b.volts === 'number' ? b.volts.toFixed(2) + ' V' : '–';
+  vEl.style.color = voltsColor(b.volts);
+  const aEl = $('ampsVal');
+  aEl.textContent = typeof b.amps === 'number'
+    ? (b.amps >= 0 ? '+' : '') + b.amps.toFixed(1) + ' A' : '–';
+  aEl.style.color = ampsColor(b.amps);
+  $('ampsState').textContent = typeof b.amps === 'number'
+    ? (b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'DISCHARGING' : 'FLOAT')) : '';
+  $('ampsState').style.color = b.amps > 0.3 ? '#3ddc84' : '#7fa3b5';
+}
+
+function ttdInfo(s){
+  const b = s.battery || {};
+  const est = dischargeEstimate(b.soc, avgAmpsRecent(s.history, Date.now(), 30), s.houseCapacityAh);
+  if (est != null) return '≈ ' + est.toFixed(1) + ' HRS <span class="off">EST.</span>';
+  if (typeof s.houseCapacityAh !== 'number') return NOTINST;
+  if (typeof b.amps === 'number' && b.amps > 0.3) return 'CHARGING';
+  return 'NO SUSTAINED LOAD';
+}
+function renderTanks(s){
+  const m = tanksModel(s);
+  $('tanksBadge').style.display = m.demo ? '' : 'none';
+  $('tanksBody').innerHTML = m.rows.map(r =>
+    `<div class="tank"><div class="trow"><span class="tlab">${r.lab}</span>` +
+    `<span class="tpct">${r.pct == null ? '–' : r.pct + '<span class="unit">%</span>'}</span></div>` +
+    `<div class="bar"><div class="fill ${r.cls}" style="width:${r.pct == null ? 0 : r.pct}%"></div></div></div>`
+  ).join('');
+}
+
+function renderEngines(s){
+  const m = enginesModel(s);
+  $('enginesBadge').style.display = m.demo ? '' : 'none';
+  const jobs = [];
+  const cell = (id, main, valText, lab, color) =>
+    `<div class="eng-gcell${main ? ' main' : ''}"><svg class="gauge" id="${id}" viewBox="0 0 170 118"></svg>` +
+    `<div class="gauge-val" style="color:${color}">${valText}</div>` +
+    `<div class="gauge-lab">${lab}</div></div>`;
+  $('enginesBody').innerHTML = m.groups.map((g, gi) => {
+    if (g.missing)
+      return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${g.name}</span>${NOTINST}</div></div>`;
+    const cells = [];
+    const add = (key, val, min, max, color, zones, valText, lab, main) => {
+      const id = 'engG' + gi + key;
+      cells.push(cell(id, main, valText, lab, color));
+      jobs.push([id, val, min, max, color, zones]);
+    };
+    add('Rpm', g.rpm, 0, 3000, rpmColor(g.rpm), RPM_ZONES,
+      g.rpm == null ? '–' : String(g.rpm), 'RPM', true);
+    add('Cool', g.coolantF, 100, 220, coolantColor(g.coolantF), COOLANT_ZONES,
+      g.coolantF == null ? '–' : Math.round(g.coolantF) + ' \u00b0F', 'COOLANT', false);
+    add('Oil', g.oilPsi, 0, 100, oilColor(g.oilPsi), OIL_ZONES,
+      g.oilPsi == null ? '–' : Math.round(g.oilPsi) + ' PSI', 'OIL PRESSURE', false);
+    if (g.gen){
+      add('Volts', g.volts, 100, 140, genVoltsColor(g.volts), GEN_VOLT_ZONES,
+        g.volts == null ? '–' : Math.round(g.volts) + ' V', 'AC VOLTAGE', false);
+      add('Hz', g.hz, 55, 65, hzColor(g.hz), HZ_ZONES,
+        g.hz == null ? '–' : g.hz.toFixed(1) + ' HZ', 'FREQUENCY', false);
+      add('Load', g.loadPct, 0, 100, loadColor(g.loadPct), LOAD_ZONES,
+        g.loadPct == null ? '–' : Math.round(g.loadPct) + ' %', 'LOAD', false);
+    } else {
+      add('Volts', g.volts, 10, 16, engVoltsColor(g.volts), VOLT_ZONES,
+        g.volts == null ? '–' : g.volts.toFixed(1) + ' V', 'VOLTAGE', false);
+    }
+    return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${g.name}</span></div>` +
+      `<div class="eng-gauges">${cells.join('')}</div>` +
+      `<div class="eng-stats">` + g.stats.map(([lab, v]) =>
+        `<div class="eng-stat"><div class="lab">${lab}</div><div class="v">${v}</div></div>`).join('') +
+      `</div></div>`;
+  }).join('');
+  jobs.forEach(j => drawGauge($(j[0]), j[1], j[2], j[3], j[4], j[5]));
+}
+/* ---------- shore power card (PZEM legs) ---------- */
+function renderPi(s){ $('piLine').innerHTML = piLineHtml(s); }
+function renderPower(s){
+  const m = powerModel(s);
+  $('powerBadge').style.display = m.demo ? '' : 'none';
+  const legHtml = (lab, leg, gi) => {
+    const stats = [
+      ['VOLTAGE', leg.volts == null ? '\u2013' : leg.volts.toFixed(1) + ' V'],
+      ['WATTS', leg.watts == null ? '\u2013' : Math.round(leg.watts) + ' W'],
+      ['FREQUENCY', leg.hz == null ? '\u2013' : leg.hz.toFixed(1) + ' HZ'],
+      ['POWER FACTOR', leg.pf == null ? '\u2013' : leg.pf.toFixed(2)],
+      ['ENERGY', leg.kwh == null ? '\u2013' : leg.kwh.toFixed(1) + ' KWH'],
+    ];
+    return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${lab}</span></div>` +
+      `<div class="eng-gauges"><div class="eng-gcell">` +
+      `<svg class="gauge" id="powG${gi}Amps" viewBox="0 0 170 118"></svg>` +
+      `<div class="gauge-val" style="color:${shoreAmpsColor(leg.amps)}">${leg.amps == null ? '\u2013' : leg.amps.toFixed(1) + ' A'}</div>` +
+      `<div class="gauge-lab">CURRENT</div></div></div>` +
+      `<div class="eng-stats">` + stats.map(([l, v]) =>
+        `<div class="eng-stat"><div class="lab">${l}</div><div class="v">${v}</div></div>`).join('') +
+      `</div></div>`;
+  };
+  $('powerBody').innerHTML = legHtml('LEG 1 \u00b7 L1', m.l1, 1) + legHtml('LEG 2 \u00b7 L2', m.l2, 2) +
+    `<div class="pow-grand">TOTAL ${m.totalWatts == null ? '\u2013' : Math.round(m.totalWatts) + ' W'}` +
+    (m.totalAmps != null ? ' \u00b7 ' + m.totalAmps.toFixed(1) + ' A' : '') + '</div>' + energyRowHtml(m);
+  drawGauge($('powG1Amps'), m.l1.amps, 0, 50, shoreAmpsColor(m.l1.amps), SHORE_AMP_ZONES);
+  drawGauge($('powG2Amps'), m.l2.amps, 0, 50, shoreAmpsColor(m.l2.amps), SHORE_AMP_ZONES);
+}
+
+/* ---------- shore energy periods + 30-day trend ---------- */
+function energyRowHtml(m){
+  const e = m.energy || {};
+  const fig = (key, lab, per) => {
+    if (!per || typeof per.combined !== 'number') return '';
+    const sel = m.energyView === key;
+    const legs = (typeof per.l1 === 'number' ? 'L1 ' + per.l1.toFixed(1) + ' kWh' : '') +
+      (typeof per.l2 === 'number' ? ' \u00b7 L2 ' + per.l2.toFixed(1) + ' kWh' : '');
+    return `<div class="energy-fig${sel ? ' sel' : ''}" title="${legs}"><div class="lab">${lab}</div>` +
+      `<div class="v">${per.combined.toFixed(1)}<span class="unit"> kWh</span></div></div>`;
+  };
+  let out = '<div class="energy-row">' +
+    fig('today', 'TODAY', e.today) + fig('week', 'LAST 7 DAYS', e.d7) +
+    fig('month', 'LAST 30 DAYS', e.d30) + fig('total', 'TOTAL', e.total) + '</div>';
+  if (m.energyView === 'trend' && Array.isArray(e.daily) && e.daily.length)
+    out += energyTrendSvg(e.daily);
+  return out;
+}
+function energyTrendSvg(daily){
+  const W = 600, H = 148, base = 116;
+  const max = Math.max(...daily.map(d => d.kwh || 0), 0.1);
+  const bw = W / daily.length;
+  let bars = '';
+  daily.forEach((d, i) => {
+    const v = typeof d.kwh === 'number' ? d.kwh : 0;
+    const h = Math.max(1, (v / max) * 92);
+    const x = i * bw + 1;
+    bars += `<rect x="${x.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}" fill="${v === max ? '#c9a86a' : '#1c4d6e'}"><title>${escText(d.date)}: ${v} kWh</title></rect>`;
+    if (i % 5 === 0)
+      bars += `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${base + 14}" fill="#7fa3b5" font-size="8.5" text-anchor="middle">${escText(String(d.date).slice(5))}</text>`;
+  });
+  return `<svg class="energy-trend" id="powerTrend" viewBox="0 0 ${W} ${H}" role="img" aria-label="30 day energy trend">` +
+    `<text x="2" y="12" fill="#7fa3b5" font-size="9" letter-spacing="1.5">KWH PER DAY \u00b7 MAX ${max.toFixed(1)}</text>` +
+    `<line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="#1c3d57"/>` + bars + '</svg>';
+}
+function renderTide(s){
+  const td = s.tide || {};
+  if (td.station) $('tideStation').textContent = String(td.station).toUpperCase();
+  const events = tideEventsOf(s);
+  const nowMs = Date.now();
+  const h = (s.tides && typeof s.tides.heightFt === 'number') ? s.tides.heightFt : td.heightFt;
+  $('tideHeight').textContent = typeof h === 'number' ? h.toFixed(1) + ' ft' : '–';
+  const trend = (s.tides && s.tides.trend) || td.direction || '';
+  $('tideDir').textContent = trend ? (trend.toLowerCase().startsWith('fall') ? '↓ ' : '↑ ') + trend : '';
+  const cd = tideCountdownText(events, nowMs);
+  $('tideNext').textContent = cd || td.nextEvent || '';
+  const curve = tideCurvePoints(events, nowMs, 600, 110);
+  const svg = $('tideChart');
+  if (curve){
+    svg.innerHTML =
+      `<polyline points="${curve.pts}" fill="none" stroke="#38c6da" stroke-width="2.5"/>` +
+      (curve.nowY != null
+        ? `<circle cx="${curve.nowX}" cy="${curve.nowY}" r="4.5" fill="#f0a832" stroke="#081420" stroke-width="2"/>`
+        : '');
+    $('tideT0').textContent = curve.lo.toFixed(1) + ' FT';
+    $('tideT1').textContent = 'NOW ' + fmtClock(new Date(nowMs));
+    $('tideT2').textContent = curve.hi.toFixed(1) + ' FT';
+  } else {
+    svg.innerHTML = '';
+    $('tideT0').textContent = $('tideT1').textContent = $('tideT2').textContent = '';
+  }
+  const g = s.gps || {};
+  const bits = [];
+  if (typeof g.lat === 'number' && typeof g.lon === 'number')
+    bits.push('Position <b>' + g.lat.toFixed(4) + ', ' + g.lon.toFixed(4) + '</b>');
+  if (typeof g.sogKn === 'number') bits.push('SOG <b>' + g.sogKn.toFixed(1) + ' kn</b>');
+  if (typeof g.cogDeg === 'number')
+    bits.push('COG <b>' + String(Math.round(g.cogDeg)).padStart(3, '0') + '° ' + compass(g.cogDeg) + '</b>');
+  if (typeof s.depthFt === 'number') bits.push('Depth <b>' + s.depthFt.toFixed(1) + ' ft</b>');
+  if (s.network) bits.push('Network <b>' + escText(String(s.network).toUpperCase()) + '</b>');
+  $('posLine').innerHTML = bits.join(' &middot; ');
+  $('depthVal').textContent = typeof s.depthFt === 'number' ? s.depthFt.toFixed(1) : '–';
+}
+
+function renderWeather(s){
+  const cond = $('wxCond');
+  const temp = $('wxTemp');
+  const detail = $('wxDetail');
+  const cabin = $('wxCabin');
+  const w = (s.weather && typeof s.weather === 'object') ? s.weather : null;
+  if (!w) {
+    cond.textContent = '–';
+    temp.textContent = '';
+    detail.textContent = 'No weather reported yet.';
+  } else {
+    cond.textContent = w.conditions || '–';
+    temp.textContent = (typeof w.tempF === 'number')
+      ? Math.round(w.tempF) + '°F' + (typeof w.feelsF === 'number' ? ' · FEELS ' + Math.round(w.feelsF) + '°F' : '')
+      : '';
+    const bits = [];
+    if (typeof w.windMph === 'number')
+      bits.push('Wind <b>' + compass(w.windDirDeg) + ' ' + Math.round(w.windMph) + ' mph</b>' +
+        (typeof w.gustMph === 'number' ? ', gusts ' + Math.round(w.gustMph) : ''));
+    if (typeof w.pressureInHg === 'number')
+      bits.push('Pressure <b>' + w.pressureInHg.toFixed(2) + ' inHg</b>');
+    if (typeof w.humidityPct === 'number')
+      bits.push('Humidity <b>' + Math.round(w.humidityPct) + '%</b>');
+    if (typeof w.waveFt === 'number')
+      bits.push('Waves <b>' + w.waveFt.toFixed(1) + ' ft</b>' +
+        (typeof w.wavePeriodSec === 'number' ? ' / ' + w.wavePeriodSec.toFixed(0) + ' s' : ''));
+    detail.innerHTML = bits.join(' &middot; ');
+  }
+  const t = s.temps || {};
+  const cb = [];
+  if (typeof t.pressureInHg === 'number') cb.push('BAROMETER ' + t.pressureInHg.toFixed(2) + ' INHG');
+  if (typeof t.altitudeFt === 'number') cb.push('ALTITUDE ' + Math.round(t.altitudeFt) + ' FT');
+  if (cb.length) {
+    cabin.textContent = 'CABIN SENSOR (BME280) · ' + cb.join(' · ');
+    cabin.style.display = '';
+  } else {
+    cabin.style.display = 'none';
+  }
+}
+/* ---------- AIS plot + table (unchanged behavior) ---------- */
+const PLOT_SCALES = [1, 3, 6, 12, 24];
+function aisPlotModel(rows){
+  const C = 150, R = 128;
+  const pos = rows.filter(r => r.rb);
+  let scale = 24;
+  if (pos.length) {
+    const far = Math.max.apply(null, pos.map(r => r.rb.nm));
+    scale = PLOT_SCALES.find(sc => sc * 1.02 >= far) || 24;
+  }
+  const pts = pos.map(({ t, rb }) => {
+    const rr = Math.min(rb.nm, scale) / scale * R;
+    const rad = rb.brg * Math.PI / 180;
+    const x = C + rr * Math.sin(rad), y = C - rr * Math.cos(rad);
+    let vx = null, vy = null;
+    if (typeof t.cogDeg === 'number' && typeof t.sogKn === 'number' && t.sogKn >= 0.5) {
+      const vLen = Math.min(t.sogKn * 0.1 / scale * R, R);
+      const crad = t.cogDeg * Math.PI / 180;
+      vx = x + vLen * Math.sin(crad);
+      vy = y - vLen * Math.cos(crad);
+    }
+    const nm = t.name || String(t.mmsi);
+    return { x, y, vx, vy,
+      label: (nm.length > 16 ? nm.slice(0, 16) : nm) +
+        (typeof t.sogKn === 'number' ? ' ' + t.sogKn.toFixed(1) + ' kn' : '') };
+  });
+  return { scale, pts };
+}
+function drawAisPlot(el, model){
+  if (!el) return;
+  const C = 150, R = 128;
+  let out = '';
+  [R / 3, 2 * R / 3, R].forEach(rr => {
+    out += `<circle cx="${C}" cy="${C}" r="${rr.toFixed(1)}" fill="none" stroke="#1c3d57" stroke-width="1"/>`;
+  });
+  out += `<line x1="${C - R}" y1="${C}" x2="${C + R}" y2="${C}" stroke="#1c3d57" stroke-width="1"/>` +
+         `<line x1="${C}" y1="${C - R}" x2="${C}" y2="${C + R}" stroke="#1c3d57" stroke-width="1"/>`;
+  out += `<text x="${C}" y="${C - R - 7}" fill="#7fa3b5" font-size="10" font-weight="700" text-anchor="middle">N</text>`;
+  out += `<text x="${C + R - 2}" y="${C - R + 12}" fill="#7fa3b5" font-size="9" text-anchor="end">${model.scale} NM</text>`;
+  model.pts.forEach(p => {
+    if (p.vx != null)
+      out += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${p.vx.toFixed(1)}" y2="${p.vy.toFixed(1)}" stroke="#38c6da" stroke-width="1.5"/>`;
+    out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="#38c6da"/>`;
+    const anchorEnd = p.x > 205;
+    const lx = anchorEnd ? p.x - 6 : p.x + 6;
+    out += `<text x="${lx.toFixed(1)}" y="${(p.y - 5).toFixed(1)}" fill="#e9f2f6" font-size="9" text-anchor="${anchorEnd ? 'end' : 'start'}">${esc(p.label)}</text>`;
+  });
+  out += `<circle cx="${C}" cy="${C}" r="4.5" fill="#e9f2f6" stroke="#38c6da" stroke-width="2"/>`;
+  if (!model.pts.length)
+    out += `<text x="${C}" y="${C + 34}" fill="#7fa3b5" font-size="10" letter-spacing="1.5" text-anchor="middle">NO AIS TARGETS</text>`;
+  el.innerHTML = out;
+}
+function renderAis(s){
+  const emptyEl = $('aisEmpty');
+  const table = $('aisTable');
+  const body = $('aisBody');
+  const targets = (s.ais && Array.isArray(s.ais.targets)) ? s.ais.targets : [];
+  const g = s.gps || {};
+  const havePos = typeof g.lat === 'number' && typeof g.lon === 'number';
+  const rows = targets
+    .filter(t => t && typeof t === 'object')
+    .map(t => {
+      let rb = null;
+      if (havePos && typeof t.lat === 'number' && typeof t.lon === 'number')
+        rb = rangeBearing(g.lat, g.lon, t.lat, t.lon);
+      return { t, rb };
+    })
+    .sort((x, y) => (x.rb ? x.rb.nm : Infinity) - (y.rb ? y.rb.nm : Infinity));
+  drawAisPlot($('aisPlot'), aisPlotModel(rows));
+  if (!rows.length) {
+    emptyEl.style.display = '';
+    table.style.display = 'none';
+    body.innerHTML = '';
+    return;
+  }
+  emptyEl.style.display = 'none';
+  table.style.display = '';
+  body.innerHTML = rows.map(({ t, rb }) => {
+    const name = t.name ? esc(t.name) : (t.mmsi ? esc(t.mmsi) : 'Unknown');
+    const sub = [];
+    if (t.name && t.mmsi) sub.push('MMSI ' + esc(t.mmsi));
+    if (t.shipType) sub.push(esc(t.shipType));
+    const sog = (typeof t.sogKn === 'number') ? t.sogKn.toFixed(1) + ' kn' : '–';
+    const cog = (typeof t.cogDeg === 'number') ? String(Math.round(t.cogDeg)).padStart(3, '0') + '°' : '–';
+    return '<tr><td><span class="tname">' + name + '</span>' +
+      (sub.length ? '<br><span class="tsub">' + sub.join(' · ') + '</span>' : '') + '</td>' +
+      '<td class="num">' + (rb ? rb.nm.toFixed(2) + ' nm' : '–') + '</td>' +
+      '<td class="num">' + (rb ? String(Math.round(rb.brg)).padStart(3, '0') + '°' : '–') + '</td>' +
+      '<td class="num">' + sog + '</td><td class="num">' + cog + '</td>' +
+      '<td class="num">' + ageMinText(t.ageSec) + '</td></tr>';
+  }).join('');
+}
+
+/* ================= load + refresh ================= */
+/* ================= share viewer load ================= */
+const SHARE_TOKEN = new URLSearchParams(location.search).get('t') || '';
+async function load(){
+  try {
+    const r = await fetch('/queenbee/api/view.json?t=' + encodeURIComponent(SHARE_TOKEN),
+      { credentials: 'same-origin' });
+    if (r.status === 403) {
+      $('updatedLine').textContent = 'This share link has expired or was revoked. Ask the captain for a fresh one.';
+      return;
+    }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    const line = $('updatedLine');
+    const banner = $('staleBanner');
+    if (!data.snapshot){
+      line.textContent = 'No update has been received from the boat yet.';
+      banner.classList.remove('show');
+      return;
+    }
+    const s = data.snapshot;
+    const when = new Date(data.receivedAt).toLocaleString('en-US',
+      { timeZone: 'America/New_York', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+    line.innerHTML = 'Last update <b>' + agoText(data.ageSeconds) + '</b> &middot; received ' + when;
+    const stale = data.ageSeconds > 15 * 60;
+    line.classList.toggle('stale', stale);
+    banner.classList.toggle('show', stale);
+    renderStrip(s, stale);
+    renderGauges(s);
+    renderTanks(s);
+    renderPower(s);
+    renderEngines(s);
+    renderTide(s);
+    renderWeather(s);
+    renderAis(s);
+  } catch (e) {
+    $('updatedLine').textContent = 'Could not load the latest update. Retrying\u2026';
+  }
+}
+load();
+setInterval(load, 60000);
+
+</script>
+</body>
+</html>

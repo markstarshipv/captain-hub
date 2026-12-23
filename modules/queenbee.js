@@ -10,6 +10,7 @@
 // /queenbee, so Mark can check on the boat from anywhere. History is kept
 // for 7 days so a gap in pushes is visible, then pruned.
 'use strict';
+const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -28,7 +29,7 @@ const KEEP_DAYS = 7;
 const MAX_FILE_ROWS = 2500; // ~7 days at a 4-minute cadence, plus slack
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 
-function createQueenBee({ pool, dataFile, requireAuth, reportToken,
+function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel,
                           pushSender, nowFn, vapidSubject, disablePushTimer }) {
   const now = typeof nowFn === 'function' ? nowFn : () => Date.now();
   const router = express.Router();
@@ -459,6 +460,45 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken,
                requestedAt: refreshPending() ? new Date(refreshRequestedAt).toISOString() : null });
   });
 
+  // ---- temporary share link ---------------------------------------
+  // A read-only viewer link so Mark can show the boat to a friend.
+  // The token lives only in memory (a hub restart clears it, which
+  // is safer), expires 2 h after creation, and creating a new link
+  // replaces the old one. The token opens ONLY /view and
+  // /api/view.json; it is not the Pi push token and no command or
+  // settings endpoint accepts it.
+  let share = null; // { token, expiresAt }
+  const SHARE_TTL_MS = 2 * 60 * 60 * 1000;
+  function shareActive() {
+    if (share && now() < share.expiresAt) return share;
+    share = null;
+    return null;
+  }
+  function shareTokenOk(t) {
+    const active = shareActive();
+    if (!active || typeof t !== 'string' || !t) return false;
+    const a = Buffer.from(t);
+    const b = Buffer.from(active.token);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
+  // ---- share viewer: share-token only, no hub sign-in ----
+  router.get('/view', (req, res) => {
+    if (!shareTokenOk(req.query.t)) return res.status(404).json({ error: 'Not found' });
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'view.html'));
+  });
+  router.get('/api/view.json', async (req, res) => {
+    if (!shareTokenOk(req.query.t)) return res.status(403).json({ error: 'Forbidden' });
+    try {
+      await ready;
+      const row = await latest();
+      if (!row) return res.json({ receivedAt: null, ageSeconds: null, snapshot: null });
+      res.json({ receivedAt: row.receivedAt,
+        ageSeconds: Math.max(0, Math.round((Date.now() - new Date(row.receivedAt).getTime()) / 1000)),
+        snapshot: row.snapshot });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // ---- everything below needs the hub sign-in ----
   router.use(requireAuth);
 
@@ -544,6 +584,24 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken,
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // ---- temporary share link controls (hub sign-in) ----
+  router.post('/api/share', (req, res) => {
+    const token = crypto.randomBytes(32).toString('base64url');
+    share = { token, expiresAt: now() + SHARE_TTL_MS };
+    res.json({ ok: true, url: '/queenbee/view?t=' + token,
+      expiresAt: new Date(share.expiresAt).toISOString() });
+  });
+  router.get('/api/share', (req, res) => {
+    const active = shareActive();
+    if (!active) return res.json({ active: false });
+    res.json({ active: true, url: '/queenbee/view?t=' + active.token,
+      expiresAt: new Date(active.expiresAt).toISOString() });
+  });
+  router.post('/api/share/revoke', (req, res) => {
+    share = null;
+    res.json({ ok: true });
+  });
+
   // The page's Refresh button: ask the boat for a fresh snapshot now.
   router.post('/api/refresh', (req, res) => {
     refreshRequestedAt = Date.now();
@@ -589,7 +647,8 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken,
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
 
-  return { router, _push: { evaluateUpdate, checkStale, notifyAll, pushStore, ensureVapid } };
+  return { router, _push: { evaluateUpdate, checkStale, notifyAll, pushStore, ensureVapid },
+           _share: { active: shareActive } };
 }
 
 module.exports = { createQueenBee };

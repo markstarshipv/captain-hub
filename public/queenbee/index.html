@@ -139,6 +139,9 @@
   .energy-trend{width:100%; display:block; margin-top:12px;}
   .pi-line{font-size:11px; letter-spacing:1.5px; color:var(--muted);
     font-weight:600; padding:0 4px 10px;}
+  .sharebar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0 0 2px;}
+  .share-info{font-size:12.5px; color:var(--muted); word-break:break-all;}
+  .share-note{font-size:11px; color:var(--muted); margin:0 0 10px;}
   a.pi-line{display:block; text-decoration:none;}
   a.pi-line:hover{color:var(--cyan);}
 
@@ -209,6 +212,14 @@
     <button class="home" id="refreshBtn" type="button">REFRESH</button>
     <a class="home" href="/">HOME</a>
   </header>
+
+  <div class="sharebar">
+    <span style="font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700">TEMPORARY SHARE LINK</span>
+    <button class="ctl-btn" id="shareCreateBtn" type="button">CREATE LINK</button>
+    <span class="share-info" id="shareInfo"></span>
+    <button class="ctl-btn" id="shareRevokeBtn" type="button" style="display:none">REVOKE</button>
+  </div>
+  <p class="share-note">Anyone with the link can see the boat's live position and readings, with no sign-in, until it expires (2 hours) or is revoked. The page they see is read only.</p>
 
   <!-- status strip: shore, battery, depth, network, alarms, updated -->
   <div class="topsticky">
@@ -1219,6 +1230,48 @@ function renderAis(s){
 }
 
 /* ================= load + refresh ================= */
+/* ---------- temporary share link ---------- */
+let shareState = null;
+function renderShare(){
+  const info = $('shareInfo');
+  const revoke = $('shareRevokeBtn');
+  if (shareState && shareState.active){
+    const exp = new Date(shareState.expiresAt);
+    const mins = Math.max(0, Math.round((exp - Date.now()) / 60000));
+    info.innerHTML = '<b>' + escText(location.origin + shareState.url) + '</b> &middot; expires in ' +
+      mins + ' min (' + exp.toLocaleTimeString('en-US',
+        { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) + ' ET)';
+    revoke.style.display = '';
+  } else {
+    if (shareState) info.textContent = 'No active share link.';
+    revoke.style.display = 'none';
+  }
+}
+async function loadShare(){
+  try {
+    const r = await fetch('/queenbee/api/share', { credentials: 'same-origin' });
+    if (r.ok){ shareState = await r.json(); renderShare(); }
+  } catch (e) { /* the control stays quiet */ }
+}
+$('shareCreateBtn').addEventListener('click', async () => {
+  const info = $('shareInfo');
+  info.textContent = 'Creating…';
+  try {
+    const r = await fetch('/queenbee/api/share', { method: 'POST', credentials: 'same-origin' });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    shareState = { active: true, url: data.url, expiresAt: data.expiresAt };
+    renderShare();
+  } catch (e) { info.textContent = 'Could not create the link: ' + e.message; }
+});
+$('shareRevokeBtn').addEventListener('click', async () => {
+  try { await fetch('/queenbee/api/share/revoke', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
+  shareState = { active: false };
+  renderShare();
+});
+loadShare();
+setInterval(renderShare, 30000);
+
 let qbReceivedAt = null;
 let qbRefreshPoll = null;
 async function load(){
