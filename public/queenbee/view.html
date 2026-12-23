@@ -35,6 +35,7 @@
   .strip .cell{flex:1; min-width:96px; text-align:center; padding:2px 4px;}
   .strip .lab{font-size:8.5px; letter-spacing:1.8px; color:var(--muted); font-weight:700;}
   .strip .val{font-size:13.5px; font-weight:800; margin-top:2px; white-space:nowrap;}
+  .strip .val .offcnt{color:var(--muted); font-weight:600;}
   .val.ok{color:var(--green);} .val.warn{color:var(--amber);}
   .val.bad{color:var(--red);} .val.mut{color:var(--muted); font-weight:600;}
   .val.nav{color:var(--cyan);}
@@ -177,6 +178,11 @@
     .temps{grid-template-columns:1fr;}
     .big{font-size:32px;}
     .strip .cell{min-width:30%;}
+    /* the alarms cell's offline count drops to its own line so it
+       can never overprint the UPDATED cell beside it */
+    #stAlarms{white-space:normal;}
+    .strip .val .offcnt{display:block; margin-top:1px; font-size:10.5px;}
+    .strip .val .offcnt .sep{display:none;}
     .eng-stats{grid-template-columns:repeat(2,1fr);}
     .ev-time{min-width:96px;}
   }
@@ -1070,7 +1076,7 @@ function renderStrip(s, stale){
   put('stNet', m.net); put('stUpd', m.upd);
   const al = $('stAlarms');
   if (m.alarms.t === 'NO ALARMS' && m.offline > 0){
-    al.innerHTML = 'NO ALARMS <span style="color:var(--muted);font-weight:600">&middot; ' +
+    al.innerHTML = 'NO ALARMS <span class="offcnt"><span class="sep">&middot; </span>' +
       m.offline + ' OFFLINE</span>';
     al.className = 'val ' + m.alarms.cls;
   } else put('stAlarms', m.alarms);
@@ -1098,13 +1104,24 @@ function renderGauges(s){
   $('ampsState').style.color = b.amps > 0.3 ? '#3ddc84' : '#7fa3b5';
 }
 
+function fmtTtg(sec){
+  if (sec >= 3600) return (sec / 3600).toFixed(1) + ' HRS';
+  return Math.max(1, Math.round(sec / 60)) + ' MIN';
+}
+
 function ttdInfo(s){
   const b = s.battery || {};
+  // The battery monitor's own time-to-go wins when it publishes a
+  // sane figure (Victron reports seconds; while charging it reports
+  // a sentinel or nothing, both rejected by the window). A computed
+  // figure is never labelled NOT INSTALLED: no source, plain dash.
+  if (typeof b.timeToGoSec === 'number' && b.timeToGoSec > 0
+      && b.timeToGoSec <= 48 * 3600)
+    return fmtTtg(b.timeToGoSec);
   const est = dischargeEstimate(b.soc, avgAmpsRecent(s.history, Date.now(), 30), s.houseCapacityAh);
   if (est != null) return '≈ ' + est.toFixed(1) + ' HRS <span class="off">EST.</span>';
-  if (typeof s.houseCapacityAh !== 'number') return NOTINST;
   if (typeof b.amps === 'number' && b.amps > 0.3) return 'CHARGING';
-  return 'NO SUSTAINED LOAD';
+  return '–';
 }
 function renderTanks(s){
   const m = tanksModel(s);

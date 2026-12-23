@@ -35,6 +35,7 @@
   .strip .cell{flex:1; min-width:96px; text-align:center; padding:2px 4px;}
   .strip .lab{font-size:8.5px; letter-spacing:1.8px; color:var(--muted); font-weight:700;}
   .strip .val{font-size:13.5px; font-weight:800; margin-top:2px; white-space:nowrap;}
+  .strip .val .offcnt{color:var(--muted); font-weight:600;}
   .val.ok{color:var(--green);} .val.warn{color:var(--amber);}
   .val.bad{color:var(--red);} .val.mut{color:var(--muted); font-weight:600;}
   .val.nav{color:var(--cyan);}
@@ -182,6 +183,11 @@
     .temps{grid-template-columns:1fr;}
     .big{font-size:32px;}
     .strip .cell{min-width:30%;}
+    /* the alarms cell's offline count drops to its own line so it
+       can never overprint the UPDATED cell beside it */
+    #stAlarms{white-space:normal;}
+    .strip .val .offcnt{display:block; margin-top:1px; font-size:10.5px;}
+    .strip .val .offcnt .sep{display:none;}
     .eng-stats{grid-template-columns:repeat(2,1fr);}
     .ev-time{min-width:96px;}
   }
@@ -345,7 +351,6 @@
       <h3>BATTERY DETAIL<span class="fresh" id="freshBatt"></span></h3>
       <div class="sub" style="font-size:13.5px">
         <b>IP22 CHARGER</b> <span id="chargerVal">&ndash;</span><br>
-        <span id="ip22Row" style="display:none"><b>IP22 BLUETOOTH</b> <span id="ip22Val">&ndash;</span><br></span>
         <b>STARTER BANK</b> <span id="starterVal">&ndash;</span><br>
         <b>SHORE POWER</b> <span id="shoreVal">&ndash;</span><br>
         <b>TIME TO DISCHARGE</b> <span id="ttdVal">&ndash;</span>
@@ -1167,7 +1172,7 @@ function renderStrip(s, stale){
   put('stNet', m.net); put('stUpd', m.upd);
   const al = $('stAlarms');
   if (m.alarms.t === 'NO ALARMS' && m.offline > 0){
-    al.innerHTML = 'NO ALARMS <span style="color:var(--muted);font-weight:600">&middot; ' +
+    al.innerHTML = 'NO ALARMS <span class="offcnt"><span class="sep">&middot; </span>' +
       m.offline + ' OFFLINE</span>';
     al.className = 'val ' + m.alarms.cls;
   } else put('stAlarms', m.alarms);
@@ -1195,29 +1200,59 @@ function renderGauges(s){
   $('ampsState').style.color = b.amps > 0.3 ? '#3ddc84' : '#7fa3b5';
 }
 
+/* ---------- IP22 charger: one row, two feeds ----------
+   The Bluetooth Instant Readout is the primary source (it carries
+   volts, amps and charge state). When it goes quiet the row falls
+   back to the Cerbo-reported charger current, which the collector
+   keeps for hours because Victron publishes it on change only; the
+   row is offline only when both feeds are stale. The live source
+   rides in the value's title attribute, not in page prose. */
+function ip22Model(s){
+  const b = s.battery || {};
+  const ip = s.ip22 || {};
+  if (typeof ip.volts === 'number' && typeof ip.amps === 'number'
+      && typeof ip.ageSec === 'number' && ip.ageSec < 60){
+    return { online: true, src: 'Bluetooth',
+      text: ip.volts.toFixed(2) + ' V · ' + ip.amps.toFixed(1) + ' A'
+        + (ip.state ? ' · ' + String(ip.state).toUpperCase() : '') };
+  }
+  if (typeof b.chargerAmps === 'number'){
+    const st = typeof b.amps === 'number'
+      ? (b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'DISCHARGING' : 'FLOAT')) : '';
+    return { online: true, src: 'Cerbo',
+      text: (typeof b.volts === 'number' ? b.volts.toFixed(2) + ' V · ' : '')
+        + b.chargerAmps.toFixed(1) + ' A' + (st ? ' · ' + st : '') };
+  }
+  return { online: false, src: '', text: '' };
+}
+
+function fmtTtg(sec){
+  if (sec >= 3600) return (sec / 3600).toFixed(1) + ' HRS';
+  return Math.max(1, Math.round(sec / 60)) + ' MIN';
+}
+
 function ttdInfo(s){
   const b = s.battery || {};
+  // The battery monitor's own time-to-go wins when it publishes a
+  // sane figure (Victron reports seconds; while charging it reports
+  // a sentinel or nothing, both rejected by the window). A computed
+  // figure is never labelled NOT INSTALLED: no source, plain dash.
+  if (typeof b.timeToGoSec === 'number' && b.timeToGoSec > 0
+      && b.timeToGoSec <= 48 * 3600)
+    return fmtTtg(b.timeToGoSec);
   const est = dischargeEstimate(b.soc, avgAmpsRecent(s.history, Date.now(), 30), s.houseCapacityAh);
   if (est != null) return '≈ ' + est.toFixed(1) + ' HRS <span class="off">EST.</span>';
-  if (typeof s.houseCapacityAh !== 'number') return NOTINST;
   if (typeof b.amps === 'number' && b.amps > 0.3) return 'CHARGING';
-  return 'NO SUSTAINED LOAD';
+  return '–';
 }
 
 function renderBatteryDetail(s){
   const b = s.battery || {};
   setFresh($('freshBatt'), freshInfo(s.sentAt, Date.now()));
-  $('chargerVal').innerHTML = typeof b.chargerAmps === 'number'
-    ? b.chargerAmps.toFixed(1) + ' A' : OFFLINE;
-  // The charger's own Bluetooth Instant Readout, beside the
-  // Cerbo-reported figure above; shown only while it is fresh.
-  const ip = s.ip22 || {};
-  const ipOk = typeof ip.volts === 'number' && typeof ip.amps === 'number'
-    && typeof ip.ageSec === 'number' && ip.ageSec < 60;
-  $('ip22Row').style.display = ipOk ? '' : 'none';
-  if (ipOk) $('ip22Val').textContent = ip.volts.toFixed(2) + ' V · '
-    + ip.amps.toFixed(1) + ' A'
-    + (ip.state ? ' · ' + String(ip.state).toUpperCase() : '');
+  const ipm = ip22Model(s);
+  const cv = $('chargerVal');
+  cv.innerHTML = ipm.online ? escText(ipm.text) : OFFLINE;
+  cv.title = ipm.online ? 'Source: ' + ipm.src : '';
   $('starterVal').innerHTML = typeof b.starterVolts === 'number'
     ? b.starterVolts.toFixed(2) + ' V' : OFFLINE;
   $('shoreVal').innerHTML = (s.shore && typeof s.shore.connected === 'boolean')
