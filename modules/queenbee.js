@@ -30,6 +30,20 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
   function refreshPending() {
     return refreshRequestedAt > 0 && (Date.now() - refreshRequestedAt) < REFRESH_TTL_MS;
   }
+  // Command channel: the page POSTs a command (today only the anchor alarm
+  // arm/disarm), the Pi picks it up from /api/pending on its 15-second poll
+  // and acknowledges it via /api/command-ack; a snapshot whose anchor state
+  // already matches the command also clears it. In-memory only, one pending
+  // command at a time (a newer command replaces an older one), 10-minute
+  // expiry, same as the refresh flag.
+  let pendingCommand = null; // { id, type, armed, radiusFt, at }
+  let commandSeq = 0;
+  const COMMAND_TTL_MS = 10 * 60 * 1000;
+  function currentCommand() {
+    if (pendingCommand && (Date.now() - pendingCommand.at) < COMMAND_TTL_MS) return pendingCommand;
+    pendingCommand = null;
+    return null;
+  }
 
   async function init() {
     if (pool) {
@@ -97,10 +111,38 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
       await ready;
       const receivedAt = await store(payload);
       if (refreshRequestedAt > 0) refreshRequestedAt = 0;
+      // Belt and suspenders: a snapshot that already reflects a pending
+      // anchor command clears it, even if the ack was lost.
+      const cmd = currentCommand();
+      if (cmd && cmd.type === 'anchor' && payload.anchor &&
+          typeof payload.anchor === 'object' && payload.anchor.armed === cmd.armed) {
+        pendingCommand = null;
+      }
       res.json({ ok: true, receivedAt });
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
+  });
+
+  // The Pi polls this (token only) for a refresh request and any pending
+  // command. Superset of /api/refresh-pending, which stays for the pusher
+  // already running aboard.
+  router.get('/api/pending', (req, res) => {
+    if (!tokenOk(req)) return res.status(403).json({ error: 'Forbidden' });
+    const cmd = currentCommand();
+    res.json({
+      refreshPending: refreshPending(),
+      command: cmd ? { id: cmd.id, type: cmd.type, armed: cmd.armed, radiusFt: cmd.radiusFt } : null,
+    });
+  });
+
+  // The Pi acknowledges a command (token only) once it has applied it.
+  router.post('/api/command-ack', (req, res) => {
+    if (!tokenOk(req)) return res.status(403).json({ error: 'Forbidden' });
+    const id = req.body && req.body.id;
+    const cmd = currentCommand();
+    if (cmd && id === cmd.id) pendingCommand = null;
+    res.json({ ok: true });
   });
 
   // The Pi polls this (token only) to learn a refresh was requested.
@@ -117,12 +159,14 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
     try {
       await ready;
       const row = await latest();
-      if (!row) return res.json({ receivedAt: null, ageSeconds: null, snapshot: null });
+      if (!row) return res.json({ receivedAt: null, ageSeconds: null, snapshot: null,
+        refreshPending: refreshPending(), commandPending: currentCommand() !== null });
       res.json({
         receivedAt: row.receivedAt,
         ageSeconds: Math.max(0, Math.round((Date.now() - new Date(row.receivedAt).getTime()) / 1000)),
         snapshot: row.snapshot,
         refreshPending: refreshPending(),
+        commandPending: currentCommand() !== null,
       });
     } catch (e) {
       res.status(500).json({ error: e.message });
@@ -133,6 +177,19 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken }) {
   router.post('/api/refresh', (req, res) => {
     refreshRequestedAt = Date.now();
     res.json({ ok: true, requestedAt: new Date(refreshRequestedAt).toISOString() });
+  });
+
+  // The page's anchor controls: queue a command for the Pi to pick up.
+  router.post('/api/command', (req, res) => {
+    const body = req.body || {};
+    if (body.type !== 'anchor' || typeof body.armed !== 'boolean') {
+      return res.status(400).json({ error: 'Body must be {"type":"anchor","armed":bool,"radiusFt":int}' });
+    }
+    let radiusFt = Number(body.radiusFt);
+    if (!Number.isFinite(radiusFt)) radiusFt = 150;
+    radiusFt = Math.max(25, Math.min(2000, Math.round(radiusFt)));
+    pendingCommand = { id: ++commandSeq, type: 'anchor', armed: body.armed, radiusFt, at: Date.now() };
+    res.json({ ok: true, id: pendingCommand.id });
   });
 
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));

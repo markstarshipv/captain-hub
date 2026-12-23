@@ -51,6 +51,26 @@
   .posline{font-size:13px; color:var(--muted); margin-top:8px; line-height:1.6;}
   .posline b{color:var(--text);}
   .foot-note{font-size:10px; letter-spacing:1.5px; color:var(--muted); margin-top:6px;}
+  .alarm-banner{display:none; border:1px solid var(--red); background:#330d0a; color:var(--red);
+    border-radius:10px; padding:12px 16px; font-size:15px; font-weight:800; letter-spacing:1.5px;
+    margin-top:12px; text-align:center;}
+  .alarm-banner.show{display:block;}
+  .anchor-controls{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px;}
+  .anchor-controls label{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .anchor-controls input{width:86px; background:var(--panel2); border:1px solid var(--border);
+    color:var(--text); border-radius:8px; padding:8px 10px; font-size:14px; margin-left:6px;}
+  .ctl-btn{background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    padding:9px 16px; border-radius:8px; font-weight:700; letter-spacing:1.5px; font-size:12px; cursor:pointer;}
+  .ctl-btn.arm{border-color:var(--green); color:var(--green);}
+  .ctl-btn:disabled{opacity:.45; cursor:default;}
+  .cmd-status{font-size:12.5px; color:var(--amber); margin-top:9px; min-height:16px; line-height:1.5;}
+  .ais-table{width:100%; border-collapse:collapse; margin-top:10px; font-size:13px;}
+  .ais-table th{font-size:10px; letter-spacing:1.5px; color:var(--muted); font-weight:700;
+    text-align:left; padding:4px 8px;}
+  .ais-table td{padding:6px 8px; border-top:1px solid var(--border); vertical-align:top;}
+  .ais-table th.num, .ais-table td.num{text-align:right; white-space:nowrap;}
+  .ais-table .tname{font-weight:700;}
+  .ais-table .tsub{font-size:11px; color:var(--muted);}
   @media (max-width:900px){ .grid{grid-template-columns:repeat(2,1fr);} }
   @media (max-width:560px){
     body{padding:10px;}
@@ -118,6 +138,38 @@
       <div class="foot-note">AS REPORTED BY THE PI ABOARD &middot; NOAA PREDICTION</div>
     </div>
   </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">ANCHOR WATCH</h3>
+      <div class="alarm-banner" id="anchorAlarm">ANCHOR ALARM &middot; OUTSIDE THE ANCHOR CIRCLE</div>
+      <div class="tide-head">
+        <span class="h" id="anchorState">&ndash;</span>
+        <span class="next" id="anchorDetail"></span>
+      </div>
+      <div class="anchor-controls">
+        <label>RADIUS<input id="anchorRadius" type="number" min="25" max="2000" step="5" value="150"> FT</label>
+        <button class="ctl-btn arm" id="armBtn" type="button">ARM ANCHOR</button>
+        <button class="ctl-btn" id="disarmBtn" type="button">DISARM</button>
+      </div>
+      <div class="cmd-status" id="anchorCmdStatus"></div>
+      <div class="foot-note">THE BOAT PICKS UP COMMANDS WITHIN ABOUT 15 SECONDS WHEN IT IS ONLINE</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">AIS TARGETS</h3>
+      <div class="posline" id="aisEmpty">No AIS targets reported.</div>
+      <table class="ais-table" id="aisTable" style="display:none">
+        <thead><tr>
+          <th>VESSEL</th><th class="num">RANGE</th><th class="num">BRG</th>
+          <th class="num">SOG</th><th class="num">COG</th><th class="num">AGE</th>
+        </tr></thead>
+        <tbody id="aisBody"></tbody>
+      </table>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -154,8 +206,32 @@ function agoText(sec){
   const h = Math.floor(m / 60);
   return h + (h === 1 ? ' hour' : ' hours') + ' ' + (m % 60) + ' min ago';
 }
+function esc(x){
+  return String(x == null ? '' : x).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function rangeBearing(lat1, lon1, lat2, lon2){
+  const R = 3440.065; // earth radius, nautical miles
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dLon / 2) ** 2;
+  const nm = 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  const y = Math.sin(dLon) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dLon);
+  let brg = Math.atan2(y, x) * 180 / Math.PI;
+  if (brg < 0) brg += 360;
+  return { nm, brg };
+}
+function ageMinText(sec){
+  if (typeof sec !== 'number' || !isFinite(sec)) return '–';
+  if (sec < 90) return 'now';
+  const m = Math.round(sec / 60);
+  return m + ' min';
+}
 let qbReceivedAt = null;
 let qbRefreshPoll = null;
+let qbCmdWaiting = null; // { armed, at } while an anchor command awaits the boat
+let qbCmdPoll = null;
 async function load(){
   try {
     const r = await fetch('/queenbee/api/latest.json', { credentials: 'same-origin' });
@@ -217,10 +293,134 @@ async function load(){
     if (typeof s.depthFt === 'number') bits.push('Depth <b>' + s.depthFt.toFixed(1) + ' ft</b>');
     if (s.network) bits.push('Network <b>' + String(s.network).toUpperCase() + '</b>');
     document.getElementById('posLine').innerHTML = bits.join(' &middot; ');
+
+    renderAnchor(s, data);
+    renderAis(s);
   } catch (e) {
     document.getElementById('updatedLine').textContent = 'Could not load the latest update. Retrying…';
   }
 }
+function renderAnchor(s, data){
+  const an = (s.anchor && typeof s.anchor === 'object') ? s.anchor : null;
+  const stateEl = document.getElementById('anchorState');
+  const detailEl = document.getElementById('anchorDetail');
+  const alarmEl = document.getElementById('anchorAlarm');
+  const statusEl = document.getElementById('anchorCmdStatus');
+  alarmEl.classList.toggle('show', !!(an && an.alarm === true));
+  if (!an) {
+    stateEl.textContent = 'NOT REPORTED';
+    stateEl.style.color = 'var(--muted)';
+    detailEl.textContent = '';
+  } else if (an.armed) {
+    stateEl.textContent = 'ARMED';
+    stateEl.style.color = an.alarm ? 'var(--red)' : 'var(--green)';
+    const parts = [];
+    if (typeof an.distanceFt === 'number') parts.push(Math.round(an.distanceFt) + ' ft from anchor');
+    if (typeof an.radiusFt === 'number') parts.push('radius ' + Math.round(an.radiusFt) + ' ft');
+    detailEl.textContent = parts.join(' · ');
+    if (typeof an.radiusFt === 'number' && !qbCmdWaiting)
+      document.getElementById('anchorRadius').value = Math.round(an.radiusFt);
+  } else {
+    stateEl.textContent = 'DISARMED';
+    stateEl.style.color = 'var(--muted)';
+    detailEl.textContent = '';
+  }
+  if (qbCmdWaiting && !data.commandPending) {
+    const wanted = qbCmdWaiting.armed;
+    qbCmdWaiting = null;
+    setCmdButtons(false);
+    statusEl.textContent = (an && an.armed === wanted)
+      ? 'Confirmed by the boat.'
+      : 'The boat picked up the command.';
+  }
+}
+
+function renderAis(s){
+  const emptyEl = document.getElementById('aisEmpty');
+  const table = document.getElementById('aisTable');
+  const body = document.getElementById('aisBody');
+  const targets = (s.ais && Array.isArray(s.ais.targets)) ? s.ais.targets : [];
+  const g = s.gps || {};
+  const havePos = typeof g.lat === 'number' && typeof g.lon === 'number';
+  const rows = targets
+    .filter(t => t && typeof t === 'object')
+    .map(t => {
+      let rb = null;
+      if (havePos && typeof t.lat === 'number' && typeof t.lon === 'number')
+        rb = rangeBearing(g.lat, g.lon, t.lat, t.lon);
+      return { t, rb };
+    })
+    .sort((x, y) => (x.rb ? x.rb.nm : Infinity) - (y.rb ? y.rb.nm : Infinity));
+  if (!rows.length) {
+    emptyEl.style.display = '';
+    table.style.display = 'none';
+    body.innerHTML = '';
+    return;
+  }
+  emptyEl.style.display = 'none';
+  table.style.display = '';
+  body.innerHTML = rows.map(({ t, rb }) => {
+    const name = t.name ? esc(t.name) : (t.mmsi ? esc(t.mmsi) : 'Unknown');
+    const sub = [];
+    if (t.name && t.mmsi) sub.push('MMSI ' + esc(t.mmsi));
+    if (t.shipType) sub.push(esc(t.shipType));
+    const sog = (typeof t.sogKn === 'number') ? t.sogKn.toFixed(1) + ' kn' : '–';
+    const cog = (typeof t.cogDeg === 'number') ? String(Math.round(t.cogDeg)).padStart(3, '0') + '°' : '–';
+    return '<tr><td><span class="tname">' + name + '</span>' +
+      (sub.length ? '<br><span class="tsub">' + sub.join(' · ') + '</span>' : '') + '</td>' +
+      '<td class="num">' + (rb ? rb.nm.toFixed(2) + ' nm' : '–') + '</td>' +
+      '<td class="num">' + (rb ? String(Math.round(rb.brg)).padStart(3, '0') + '°' : '–') + '</td>' +
+      '<td class="num">' + sog + '</td><td class="num">' + cog + '</td>' +
+      '<td class="num">' + ageMinText(t.ageSec) + '</td></tr>';
+  }).join('');
+}
+
+function setCmdButtons(disabled){
+  document.getElementById('armBtn').disabled = disabled;
+  document.getElementById('disarmBtn').disabled = disabled;
+}
+
+async function sendAnchorCommand(armed){
+  const statusEl = document.getElementById('anchorCmdStatus');
+  if (qbCmdWaiting) return;
+  let radiusFt = parseInt(document.getElementById('anchorRadius').value, 10);
+  if (!Number.isFinite(radiusFt)) radiusFt = 150;
+  radiusFt = Math.max(25, Math.min(2000, radiusFt));
+  setCmdButtons(true);
+  statusEl.textContent = 'Sending command…';
+  try {
+    const r = await fetch('/queenbee/api/command', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'anchor', armed, radiusFt }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    statusEl.textContent = 'Command failed to send. Try again.';
+    setCmdButtons(false);
+    return;
+  }
+  qbCmdWaiting = { armed, at: Date.now() };
+  statusEl.textContent = 'Command sent. Waiting for the boat to confirm… it picks commands up within about 15 seconds when it is online.';
+  if (qbCmdPoll) clearInterval(qbCmdPoll);
+  let tries = 0;
+  qbCmdPoll = setInterval(async () => {
+    tries++;
+    await load();
+    if (!qbCmdWaiting || tries >= 36) {
+      clearInterval(qbCmdPoll);
+      qbCmdPoll = null;
+      if (qbCmdWaiting) {
+        qbCmdWaiting = null;
+        setCmdButtons(false);
+        statusEl.textContent = 'No confirmation from the boat yet. It may be offline; the command stays open for 10 minutes.';
+      }
+    }
+  }, 5000);
+}
+document.getElementById('armBtn').addEventListener('click', () => sendAnchorCommand(true));
+document.getElementById('disarmBtn').addEventListener('click', () => sendAnchorCommand(false));
+
 load();
 setInterval(load, 60000);
 
