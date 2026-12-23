@@ -576,6 +576,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken,
     return res.status(400).json({ error: 'Unknown command type' });
   });
 
+  router.get('/alerts', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'alerts.html')));
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
 

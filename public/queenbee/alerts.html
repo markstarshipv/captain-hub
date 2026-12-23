@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Queen Bee - Alerts</title>
+<style>
+  :root{
+    --bg:#081420; --panel:#0d2133; --panel2:#0a1a29; --border:#1c3d57;
+    --text:#e9f2f6; --muted:#7fa3b5; --cyan:#38c6da; --green:#3ddc84;
+    --amber:#f0a832; --red:#ff6b5e; --gold:#c9a86a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--bg); color:var(--text);
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh; padding:14px;}
+  .wrap{max-width:1060px; margin:0 auto;}
+  header{display:flex; align-items:center; gap:12px; padding:6px 2px 4px;}
+  .logo{height:62px; width:auto; display:block;}
+  .subtitle{font-size:10px; letter-spacing:2.5px; color:var(--muted); margin-top:5px; font-weight:700;}
+  .spacer{flex:1;}
+  .home{color:var(--muted); font-size:12px; letter-spacing:1.5px; text-decoration:none; font-weight:700;
+    background:none; border:none; cursor:pointer; font-family:inherit;}
+  .updated{font-size:12px; color:var(--muted); letter-spacing:1px; margin:6px 2px 14px;}
+  .updated b{color:var(--green);}
+  .updated.stale b{color:var(--amber);}
+  .banner{display:none; border:1px solid #6b5518; background:#241c08; color:var(--amber);
+    border-radius:10px; padding:12px 16px; font-size:13.5px; margin-bottom:14px; line-height:1.5;}
+  .banner.show{display:block;}
+
+  /* ---------- status strip ---------- */
+  .strip{position:sticky; top:0; z-index:5; display:flex; gap:6px; flex-wrap:wrap;
+    background:var(--panel2); border:1px solid var(--border); border-radius:10px;
+    padding:8px 10px; margin-bottom:12px;}
+  .strip .cell{flex:1; min-width:96px; text-align:center; padding:2px 4px;}
+  .strip .lab{font-size:8.5px; letter-spacing:1.8px; color:var(--muted); font-weight:700;}
+  .strip .val{font-size:13.5px; font-weight:800; margin-top:2px; white-space:nowrap;}
+  .val.ok{color:var(--green);} .val.warn{color:var(--amber);}
+  .val.bad{color:var(--red);} .val.mut{color:var(--muted); font-weight:600;}
+  .val.nav{color:var(--cyan);}
+
+  .grid{display:grid; gap:12px; grid-template-columns:repeat(3,1fr);}
+  .grid2{display:grid; gap:12px; grid-template-columns:repeat(2,1fr);}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:14px; padding:16px;}
+  .card h3{font-size:10.5px; letter-spacing:2px; color:var(--muted); font-weight:700; margin-bottom:6px;}
+  .big{font-size:40px; font-weight:800;}
+  .unit{font-size:19px; color:var(--muted); font-weight:600;}
+  .sub{font-size:12.5px; color:var(--muted); margin-top:5px; line-height:1.55;}
+  .sub b{color:var(--text); font-weight:600;}
+  .ok{color:var(--green); font-weight:700; letter-spacing:1px; font-size:12px;}
+  .gauge{display:block; margin:2px auto 0; width:100%; height:auto;}
+  .gauge-sm{max-width:185px;} .gauge-lg{max-width:235px;}
+  .gauge-val{text-align:center; font-size:29px; font-weight:800; margin-top:-16px;}
+  .gauge-lab{text-align:center; font-size:10.5px; letter-spacing:2px; color:var(--muted); margin-top:2px;}
+  .off{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:600;}
+  .badge-demo{display:inline-block; font-size:9.5px; letter-spacing:1.5px;
+    font-weight:700; color:var(--amber); border:1px solid #6b5518;
+    background:#241c08; border-radius:12px; padding:3px 9px; margin-left:8px;
+    vertical-align:2px;}
+  .temps{display:grid; gap:12px; grid-template-columns:repeat(3,1fr); margin-top:12px;}
+  .temp{display:flex; align-items:center; gap:11px; padding:13px 16px;}
+  .temp .lab{font-size:10px; letter-spacing:2px; color:var(--muted); font-weight:700;}
+  .temp .val{font-size:23px; font-weight:800;}
+  .temp .rh{margin-left:auto; font-size:11.5px; color:var(--muted);}
+  .wide{grid-column:1 / -1;}
+  .tide-head{display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; margin-top:8px;}
+  .tide-head .h{font-size:22px; font-weight:800;}
+  .tide-head .dir{color:var(--cyan); font-weight:700;}
+  .tide-head .next{margin-left:auto; color:var(--amber); font-size:13px; font-weight:700;}
+  .posline{font-size:13px; color:var(--muted); margin-top:8px; line-height:1.6;}
+  .posline b{color:var(--text);}
+  .foot-note{font-size:10px; letter-spacing:1.5px; color:var(--muted); margin-top:6px;}
+
+  /* ---------- tanks ---------- */
+  .tank{margin-top:11px;}
+  .tank .trow{display:flex; align-items:baseline; gap:10px;}
+  .tank .tlab{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700; flex:1;}
+  .tank .tpct{font-size:19px; font-weight:800;}
+  .tank .bar{height:12px; border-radius:6px; background:#12293d; margin-top:5px; overflow:hidden;}
+  .tank .fill{height:100%; border-radius:6px; background:var(--cyan);}
+  .tank .fill.good{background:var(--green);} .tank .fill.warn{background:var(--amber);}
+  .tank .fill.bad{background:var(--red);}
+
+  /* ---------- engines ---------- */
+  .eng-group{margin-top:6px;}
+  .eng-group + .eng-group{margin-top:16px; border-top:1px solid #12293d; padding-top:14px;}
+  .eng-head{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap;}
+  .eng-name{font-size:13px; letter-spacing:2px; font-weight:800; color:var(--gold);}
+  .eng-rpm{font-size:30px; font-weight:800;}
+  .eng-rpm .unit{font-size:14px;}
+  .eng-stats{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:9px;}
+  .eng-stat{background:var(--panel2); border:1px solid #12293d; border-radius:9px; padding:8px 10px;}
+  .eng-stat .lab{font-size:8.5px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .eng-stat .v{font-size:16.5px; font-weight:800; margin-top:2px;}
+  .eng-gauges{display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px;}
+  .eng-gcell{flex:1 1 118px; min-width:108px;}
+  .eng-gcell.main{flex:1.5 1 180px; min-width:170px;}
+  .eng-gcell .gauge{max-width:148px;}
+  .eng-gcell.main .gauge{max-width:235px;}
+  .eng-gcell .gauge-val{font-size:20px; margin-top:-12px;}
+  .eng-gcell.main .gauge-val{font-size:29px; margin-top:-16px;}
+
+  /* ---------- history & events ---------- */
+  .hist-axis{display:flex; justify-content:space-between; font-size:10px;
+    color:var(--muted); letter-spacing:1px; margin-top:4px;}
+  .ev-row{display:flex; gap:11px; padding:8px 2px; border-bottom:1px solid #12293d; align-items:baseline;}
+  .ev-dot{width:8px; height:8px; border-radius:50%; flex:none; position:relative; top:-1px;}
+  .ev-time{font-size:11.5px; color:var(--muted); white-space:nowrap; min-width:118px;}
+  .ev-text{font-size:13.5px; font-weight:600;}
+  .ev-empty{color:var(--muted); font-size:13px; padding:14px 0 6px;}
+
+  .alarm-banner{display:none; border:1px solid var(--red); background:#330d0a; color:var(--red);
+    border-radius:10px; padding:12px 16px; font-size:15px; font-weight:800; letter-spacing:1.5px;
+    margin-top:12px; text-align:center;}
+  .alarm-banner.show{display:block;}
+  .alerts-banner{display:none; background:#4a3208; border:1px solid var(--amber);
+    color:#ffe9c4; border-radius:12px; padding:12px 16px; margin:12px 0;
+    font-size:13.5px; font-weight:700; letter-spacing:1px; text-align:center; line-height:1.7;}
+  .alerts-banner.show{display:block;}
+  .al-field{display:flex; justify-content:space-between; align-items:center; gap:12px;
+    padding:7px 0; border-bottom:1px solid #12293d; font-size:11px;
+    letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .al-field input{width:104px; padding:8px 10px; border-radius:8px; text-align:right;
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    font-size:14px; font-weight:700;}
+  .pow-grand{margin-top:14px; font-size:18px; font-weight:800; letter-spacing:1px;}
+  #movedStatus{color:var(--muted);}
+  #movedStatus.armed{color:var(--green);}
+  #movedStatus.alarm{color:var(--red);}
+
+  .anchor-plot{width:100%; max-width:250px; display:block; margin:4px auto;}
+  .anchor-controls{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px;}
+  .anchor-controls label{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
+  .anchor-controls input{width:86px; background:var(--panel2); border:1px solid var(--border);
+    color:var(--text); border-radius:8px; padding:8px 10px; font-size:14px; margin-left:6px;}
+  .ctl-btn{background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    padding:9px 16px; border-radius:8px; font-weight:700; letter-spacing:1.5px; font-size:12px; cursor:pointer;}
+  .ctl-btn.arm{border-color:var(--green); color:var(--green);}
+  .ctl-btn:disabled{opacity:.45; cursor:default;}
+  .cmd-status{font-size:12.5px; color:var(--amber); margin-top:9px; min-height:16px; line-height:1.5;}
+  .ais-plot{width:100%; max-width:340px; display:block; margin:6px auto 2px;}
+  .ais-table{width:100%; border-collapse:collapse; margin-top:10px; font-size:13px;}
+  .ais-table th{font-size:10px; letter-spacing:1.5px; color:var(--muted); font-weight:700;
+    text-align:left; padding:4px 8px;}
+  .ais-table td{padding:6px 8px; border-top:1px solid var(--border); vertical-align:top;}
+  .ais-table th.num, .ais-table td.num{text-align:right; white-space:nowrap;}
+  .ais-table .tname{font-weight:700;}
+  .ais-table .tsub{font-size:11px; color:var(--muted);}
+  @media (max-width:900px){ .grid{grid-template-columns:repeat(2,1fr);} }
+  @media (max-width:560px){
+    body{padding:10px;}
+    .grid{grid-template-columns:1fr 1fr;}
+    .grid2{grid-template-columns:1fr;}
+    .temps{grid-template-columns:1fr;}
+    .big{font-size:32px;}
+    .strip .cell{min-width:30%;}
+    .eng-stats{grid-template-columns:repeat(2,1fr);}
+    .ev-time{min-width:96px;}
+  }
+
+  /* ---------- page tabs ---------- */
+  .pagetabs{display:flex; gap:8px; margin-left:16px; flex-wrap:wrap;}
+  .ptab{padding:8px 16px; border-radius:9px; border:1px solid var(--border);
+    color:var(--muted); font-size:11px; letter-spacing:2px; font-weight:700;
+    text-decoration:none; background:var(--panel2);}
+  .ptab.active{color:var(--gold); border-color:var(--gold); background:var(--panel);}
+  .alert-row{padding:9px 0; border-bottom:1px solid #12293d;
+    font-size:14.5px; font-weight:700; color:#ffe9c4;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <img class="logo" src="/queenbee/logo.png" alt="Queen Bee 2">
+      <p class="subtitle">ALERTS &middot; PUSHED FROM THE BOAT</p>
+    </div>
+    <nav class="pagetabs">
+      <a class="ptab" href="/queenbee">MONITOR</a>
+      <a class="ptab active" href="/queenbee/alerts">ALERTS</a>
+    </nav>
+    <div class="spacer"></div>
+    <button class="home" id="refreshBtn" type="button">REFRESH</button>
+    <a class="home" href="/">HOME</a>
+  </header>
+
+  <div class="strip" id="strip">
+    <div class="cell"><div class="lab">SHORE POWER</div><div class="val mut" id="stShore">&ndash;</div></div>
+    <div class="cell"><div class="lab">BATTERY</div><div class="val mut" id="stBatt">&ndash;</div></div>
+    <div class="cell"><div class="lab">DEPTH</div><div class="val nav" id="stDepth">&ndash;</div></div>
+    <div class="cell"><div class="lab">NETWORK</div><div class="val mut" id="stNet">&ndash;</div></div>
+    <div class="cell"><div class="lab">ALARMS</div><div class="val mut" id="stAlarms">&ndash;</div></div>
+    <div class="cell"><div class="lab">UPDATED</div><div class="val mut" id="stUpd">&ndash;</div></div>
+  </div>
+
+
+  <div class="updated" id="updatedLine">Waiting for the first update from the boat&hellip;</div>
+  <div class="banner" id="staleBanner">No update has arrived in over 15 minutes. The Pi may be offline, the boat network may be down, or the boat may be away from the marina connection. The readings below are the last ones received.</div>
+  <div class="alerts-banner" id="alertsBanner"></div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">ACTIVE ALERTS</h3>
+      <div id="alertsBody"></div>
+      <div class="foot-note">LIMIT BREACHES AS REPORTED BY THE PI &middot; SET THE LIMITS IN THE SETTINGS CARD BELOW</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">BOAT-MOVED WATCH</h3>
+      <div class="alarm-banner" id="movedAlarm">BOAT MOVED &middot; OUTSIDE THE REST LIMIT</div>
+      <div class="tide-head">
+        <span class="h" id="movedState">&ndash;</span>
+        <span class="next" id="movedDetail"></span>
+      </div>
+      <div class="anchor-controls">
+        <label>LIMIT<input id="movedThreshold" type="number" min="25" max="10000" step="25" value="300"> FT</label>
+        <button class="ctl-btn arm" id="movedEnableBtn" type="button">ENABLE</button>
+        <button class="ctl-btn" id="movedDisableBtn" type="button">DISABLE</button>
+      </div>
+      <div class="cmd-status" id="movedCmdStatus"></div>
+      <div class="foot-note">RUNS EVEN WITH THE ANCHOR WATCH OFF &middot; THE STATE SHOWN IS AS REPORTED BY THE PI, NEVER FROM THE BUTTON PRESS &middot; THE REST POINT LATCHES AFTER THE BOAT SITS STILL FOR 15 MIN</div>
+    </div>
+  </div>
+
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">ANCHOR WATCH</h3>
+      <div class="alarm-banner" id="anchorAlarm">ANCHOR ALARM &middot; OUTSIDE THE ANCHOR CIRCLE</div>
+      <div class="tide-head">
+        <span class="h" id="anchorState">&ndash;</span>
+        <span class="next" id="anchorDetail"></span>
+      </div>
+      <svg class="anchor-plot" id="anchorPlot" viewBox="0 0 220 220" role="img" aria-label="Anchor watch plot"></svg>
+      <div class="anchor-controls">
+        <label>RADIUS<input id="anchorRadius" type="number" min="25" max="2000" step="5" value="150"> FT</label>
+        <button class="ctl-btn arm" id="armBtn" type="button">ARM ANCHOR</button>
+        <button class="ctl-btn" id="disarmBtn" type="button">DISARM</button>
+      </div>
+      <div class="cmd-status" id="anchorCmdStatus"></div>
+      <div class="foot-note">THE WATCH ONLY SHOWS ARMED WHEN THE PI CONFIRMS IT &middot; THE BOAT PICKS UP COMMANDS WITHIN ABOUT 15 SECONDS WHEN IT IS ONLINE &middot; THE PLOT SHOWS THE BOAT'S TRACK AGAINST THE ANCHOR CIRCLE</div>
+    </div>
+  </div>
+
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>ALERT LIMITS</h3>
+      <div id="alertForm"></div>
+      <div class="anchor-controls">
+        <button class="ctl-btn" id="alertSaveBtn" type="button">SAVE LIMITS</button>
+        <span class="cmd-status" id="alertSaveStatus"></span>
+      </div>
+      <div class="foot-note">BLANK MEANS THAT CHECK IS OFF &middot; SAVING SENDS THE LIMITS TO THE PI, WHICH CONFIRMS WHAT IT LOADED</div>
+    </div>
+  </div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">NOTIFICATIONS</h3>
+      <div class="tide-head">
+        <span class="next" id="pushStatus">Checking&hellip;</span>
+      </div>
+      <div class="anchor-controls">
+        <button class="ctl-btn" id="pushEnableBtn" type="button">ENABLE</button>
+        <button class="ctl-btn" id="pushDisableBtn" type="button">DISABLE</button>
+        <button class="ctl-btn" id="pushTestBtn" type="button">SEND TEST</button>
+      </div>
+      <div class="foot-note">BOAT ALERTS (ANCHOR, BOAT-MOVED, LIMIT BREACHES, PI OFFLINE) ARE PUSHED TO ENABLED DEVICES &middot; ON IPHONE, FIRST ADD THIS PAGE TO THE HOME SCREEN (SHARE &rarr; ADD TO HOME SCREEN) AND OPEN IT FROM THERE, OR IOS WILL NOT OFFER NOTIFICATIONS</div>
+    </div>
+  </div>
+
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>EVENTS</h3>
+      <div id="eventsBody"></div>
+      <div class="foot-note">RECORDED BY THE PI: ANCHOR, BOAT-MOVED, BATTERY, GPS, SHORE POWER AND LIMIT ALERTS</div>
+    </div>
+  </div>
+
+
+</div>
+
+<script>
+/* ---------- gauge helper: 240-degree arc gauge with scale ticks ---------- */
+function polar(cx, cy, r, deg){
+  const rad = (deg - 90) * Math.PI / 180;
+  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+}
+function arcPath(cx, cy, r, fromDeg, toDeg){
+  const [sx, sy] = polar(cx, cy, r, fromDeg);
+  const [ex, ey] = polar(cx, cy, r, toDeg);
+  return `M ${sx} ${sy} A ${r} ${r} 0 ${(toDeg - fromDeg) > 180 ? 1 : 0} 1 ${ex} ${ey}`;
+}
+function drawGauge(svg, value, min, max, color, zones){
+  if (!svg) return;
+  const cx = 85, cy = 82, r = 62, start = -120, sweep = 240;
+  let out = `<path d="${arcPath(cx, cy, r, start, start + sweep)}" fill="none" stroke="#12293d" stroke-width="7" stroke-linecap="round"/>`;
+  (zones || []).forEach(z => {
+    const a0 = start + Math.max(0, Math.min(1, (z.from - min) / (max - min))) * sweep;
+    const a1 = start + Math.max(0, Math.min(1, (z.to - min) / (max - min))) * sweep;
+    out += `<path d="${arcPath(cx, cy, r, a0, Math.max(a0 + 0.5, a1))}" fill="none" stroke="${z.color}" stroke-width="7" opacity="0.45"/>`;
+  });
+  for (let i = 0; i <= 8; i++){
+    const ang = start + i * sweep / 8;
+    const [x1, y1] = polar(cx, cy, r - 11, ang);
+    const [x2, y2] = polar(cx, cy, r - 17, ang);
+    out += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#7fa3b5" stroke-width="1"/>`;
+  }
+  const [lx1, ly1] = polar(cx, cy, r - 28, start);
+  const [lx2, ly2] = polar(cx, cy, r - 28, start + sweep);
+  out += `<text x="${lx1.toFixed(1)}" y="${(ly1 + 3).toFixed(1)}" fill="#7fa3b5" font-size="8.5" text-anchor="middle">${min}</text>`;
+  out += `<text x="${lx2.toFixed(1)}" y="${(ly2 + 3).toFixed(1)}" fill="#7fa3b5" font-size="8.5" text-anchor="middle">${max}</text>`;
+  if (typeof value === 'number' && isFinite(value)){
+    const frac = Math.max(0, Math.min(1, (value - min) / (max - min)));
+    const ang = start + frac * sweep;
+    const [nx, ny] = polar(cx, cy, r - 14, ang);
+    out += `<path d="${arcPath(cx, cy, r, start, Math.max(start + 1, ang))}" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round"/>` +
+      `<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="#e9f2f6" stroke-width="3" stroke-linecap="round"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="5" fill="#e9f2f6"/>`;
+  }
+  svg.innerHTML = out;
+}
+const SOC_ZONES = [{from: 0, to: 20, color: '#ff6b5e'}, {from: 20, to: 40, color: '#f0a832'}];
+const VOLT_ZONES = [{from: 10, to: 11.8, color: '#ff6b5e'}, {from: 11.8, to: 12.2, color: '#f0a832'}, {from: 15, to: 16, color: '#ff6b5e'}];
+function socColor(soc){
+  if (typeof soc !== 'number') return '#7fa3b5';
+  return soc < 20 ? '#ff6b5e' : (soc < 40 ? '#f0a832' : '#3ddc84');
+}
+function voltsColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 11.8 || v > 15) return '#ff6b5e';
+  if (v < 12.2) return '#f0a832';
+  return '#38c6da';
+}
+function ampsColor(a){
+  if (typeof a !== 'number') return '#7fa3b5';
+  return a > 0.3 ? '#3ddc84' : '#38c6da';
+}
+
+/* ---------- engine gauge specs (ranges + zone colors) ---------- */
+const RPM_ZONES = [{from: 2600, to: 2800, color: '#f0a832'}, {from: 2800, to: 3000, color: '#ff6b5e'}];
+const COOLANT_ZONES = [{from: 195, to: 205, color: '#f0a832'}, {from: 205, to: 220, color: '#ff6b5e'}];
+const OIL_ZONES = [{from: 0, to: 15, color: '#ff6b5e'}, {from: 15, to: 25, color: '#f0a832'}];
+const GEN_VOLT_ZONES = [{from: 100, to: 110, color: '#ff6b5e'}, {from: 110, to: 115, color: '#f0a832'}, {from: 125, to: 130, color: '#f0a832'}, {from: 130, to: 140, color: '#ff6b5e'}];
+const HZ_ZONES = [{from: 55, to: 58, color: '#ff6b5e'}, {from: 58, to: 59, color: '#f0a832'}, {from: 61, to: 62, color: '#f0a832'}, {from: 62, to: 65, color: '#ff6b5e'}];
+const LOAD_ZONES = [{from: 80, to: 95, color: '#f0a832'}, {from: 95, to: 100, color: '#ff6b5e'}];
+function rpmColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v > 2800 ? '#ff6b5e' : (v > 2600 ? '#f0a832' : '#3ddc84');
+}
+function coolantColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v > 205 ? '#ff6b5e' : (v > 195 ? '#f0a832' : '#3ddc84');
+}
+function oilColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v < 15 ? '#ff6b5e' : (v < 25 ? '#f0a832' : '#3ddc84');
+}
+function engVoltsColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 11.8 || v > 15) return '#ff6b5e';
+  if (v < 12.2) return '#f0a832';
+  return '#3ddc84';
+}
+function genVoltsColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 110 || v > 130) return '#ff6b5e';
+  if (v < 115 || v > 125) return '#f0a832';
+  return '#3ddc84';
+}
+function hzColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 58 || v > 62) return '#ff6b5e';
+  if (v < 59 || v > 61) return '#f0a832';
+  return '#3ddc84';
+}
+function loadColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v > 95 ? '#ff6b5e' : (v > 80 ? '#f0a832' : '#3ddc84');
+}
+
+/* ---------- small pure helpers ---------- */
+function escText(v){
+  return String(v == null ? '' : v).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function esc(x){ return escText(x); }
+function compass(deg){
+  if (typeof deg !== 'number' || !isFinite(deg)) return '';
+  const pts = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  return pts[Math.round(deg / 22.5) % 16];
+}
+function fmtClock(d){
+  let h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, '0');
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return h + ':' + m + ' ' + ap;
+}
+function fmtDayTime(iso){
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
+  return mon + ' ' + d.getDate() + ' · ' + fmtClock(d);
+}
+function fmtDur(ms){
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 60) return min + 'm';
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h < 24) return m ? h + 'h ' + m + 'm' : h + 'h';
+  return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+}
+function rangeBearing(lat1, lon1, lat2, lon2){
+  const R = 3440.065; // earth radius, nautical miles
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dLon / 2) ** 2;
+  const nm = 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  const y = Math.sin(dLon) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dLon);
+  let brg = Math.atan2(y, x) * 180 / Math.PI;
+  if (brg < 0) brg += 360;
+  return { nm, brg };
+}
+function ageMinText(sec){
+  if (typeof sec !== 'number' || !isFinite(sec)) return '–';
+  if (sec < 90) return 'now';
+  const m = Math.round(sec / 60);
+  return m + ' min';
+}
+function num(v, dp){
+  return (typeof v === 'number' && isFinite(v)) ? v.toFixed(dp) : null;
+}
+function agoText(sec){
+  if (sec == null) return null;
+  if (sec < 90) return 'just now';
+  const m = Math.round(sec / 60);
+  if (m < 60) return m + (m === 1 ? ' minute' : ' minutes') + ' ago';
+  const h = Math.floor(m / 60);
+  return h + (h === 1 ? ' hour' : ' hours') + ' ' + (m % 60) + ' min ago';
+}
+
+/* ---------- tides: countdown + 24 h curve (cosine interpolation,
+   the same math the Pi's collector uses between high/low waters) ---------- */
+function tideEventsOf(s){
+  const evs = (s.tides && Array.isArray(s.tides.events)) ? s.tides.events : [];
+  return evs.filter(e => e && typeof e.heightFt === 'number' && !isNaN(Date.parse(e.time)))
+    .map(e => ({ type: e.type, heightFt: e.heightFt, ms: Date.parse(e.time) }))
+    .sort((a, b) => a.ms - b.ms);
+}
+function tideHeightAt(events, t){
+  if (!events.length) return null;
+  if (t <= events[0].ms) return events[0].heightFt;
+  if (t >= events[events.length - 1].ms) return events[events.length - 1].heightFt;
+  for (let i = 0; i < events.length - 1; i++){
+    const a = events[i], b = events[i + 1];
+    if (t >= a.ms && t <= b.ms){
+      const frac = (t - a.ms) / (b.ms - a.ms);
+      return a.heightFt + (b.heightFt - a.heightFt) * (1 - Math.cos(Math.PI * frac)) / 2;
+    }
+  }
+  return null;
+}
+function tideCountdownText(events, nowMs){
+  const nxt = events.find(e => e.ms > nowMs);
+  if (!nxt) return null;
+  const label = nxt.type === 'H' ? 'High tide' : 'Low tide';
+  return label + ' ' + fmtClock(new Date(nxt.ms)) + ' in ' + fmtDur(nxt.ms - nowMs);
+}
+function tideCurvePoints(events, nowMs, W, H){
+  if (!events.length) return null;
+  const day = new Date(nowMs);
+  day.setHours(0, 0, 0, 0);
+  const t0 = day.getTime(), t1 = t0 + 24 * 3600 * 1000;
+  const samples = [];
+  for (let i = 0; i <= 48; i++){
+    const t = t0 + (t1 - t0) * i / 48;
+    samples.push({ t, h: tideHeightAt(events, t) });
+  }
+  const hs = samples.map(p => p.h).filter(h => h != null);
+  if (!hs.length) return null;
+  let lo = Math.min.apply(null, hs), hi = Math.max.apply(null, hs);
+  lo -= 0.5; hi += 0.5;
+  const X = t => ((t - t0) / (t1 - t0) * W).toFixed(1);
+  const Y = h => (H - (h - lo) / (hi - lo) * (H - 14) - 7).toFixed(1);
+  const pts = samples.filter(p => p.h != null).map(p => X(p.t) + ',' + Y(p.h)).join(' ');
+  const nowH = tideHeightAt(events, nowMs);
+  return { pts, nowX: X(nowMs), nowY: nowH != null ? Y(nowH) : null, lo, hi };
+}
+
+/* ---------- electrical history + discharge estimate ---------- */
+function historyPaths(hist, W, H){
+  const pts = (Array.isArray(hist) ? hist : [])
+    .filter(p => p && !isNaN(Date.parse(p.t)))
+    .map(p => ({ ms: Date.parse(p.t), soc: p.soc, volts: p.volts, amps: p.amps }))
+    .sort((a, b) => a.ms - b.ms);
+  if (pts.length < 2) return null;
+  let t0 = pts[0].ms, t1 = pts[pts.length - 1].ms;
+  if (t1 - t0 < 3600 * 1000) t0 = t1 - 3600 * 1000;
+  const X = t => ((t - t0) / (t1 - t0) * W).toFixed(1);
+  const line = (key, lo, hi) => {
+    let d = '', pen = false;
+    pts.forEach(p => {
+      const v = p[key];
+      if (typeof v !== 'number'){ pen = false; return; }
+      const y = (H - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (H - 16) - 8).toFixed(1);
+      d += (pen ? ' L' : ' M') + X(p.ms) + ' ' + y;
+      pen = true;
+    });
+    return d;
+  };
+  return { volts: line('volts', 10, 15), amps: line('amps', -30, 30), t0, t1 };
+}
+function avgAmpsRecent(hist, nowMs, minutes){
+  const from = nowMs - minutes * 60000;
+  const vals = (Array.isArray(hist) ? hist : [])
+    .filter(p => p && typeof p.amps === 'number' && Date.parse(p.t) >= from && Date.parse(p.t) <= nowMs + 60000)
+    .map(p => p.amps);
+  if (!vals.length) return null;
+  return vals.reduce((a, b) => a + b, 0) / vals.length;
+}
+function dischargeEstimate(soc, ampsAvg, capacityAh){
+  if (typeof capacityAh !== 'number' || capacityAh <= 0) return null;
+  if (typeof soc !== 'number' || typeof ampsAvg !== 'number') return null;
+  if (ampsAvg >= -0.5) return null;
+  return (soc / 100 * capacityAh) / (-ampsAvg);
+}
+
+/* ---------- anchor plot model: track against the anchor circle ---------- */
+function anchorPlotModel(anchor, gps){
+  const C = 110, R = 88;
+  const out = { cx: C, cy: C, r: R, pts: [], boat: null,
+    armed: !!(anchor && anchor.armed), alarm: !!(anchor && anchor.alarm) };
+  if (!anchor || typeof anchor.lat !== 'number' || typeof anchor.lon !== 'number') return out;
+  const radius = typeof anchor.radiusFt === 'number' && anchor.radiusFt > 0 ? anchor.radiusFt : 150;
+  const rel = (lat, lon) => {
+    const rb = rangeBearing(anchor.lat, anchor.lon, lat, lon);
+    const distFt = rb.nm * 6076.12;
+    const rr = Math.min(distFt, radius) / radius * R;
+    const rad = rb.brg * Math.PI / 180;
+    return { x: C + rr * Math.sin(rad), y: C - rr * Math.cos(rad), distFt };
+  };
+  out.pts = (Array.isArray(anchor.track) ? anchor.track : [])
+    .filter(p => p && typeof p.lat === 'number' && typeof p.lon === 'number')
+    .map(p => rel(p.lat, p.lon));
+  if (gps && typeof gps.lat === 'number' && typeof gps.lon === 'number')
+    out.boat = rel(gps.lat, gps.lon);
+  return out;
+}
+
+/* ---------- status strip model ---------- */
+function stripModel(s, live, opts){
+  const b = s.battery || {};
+  const m = {};
+  if (s.shore && typeof s.shore.connected === 'boolean'){
+    m.shore = s.shore.connected
+      ? { t: s.shore.source === 'generator' ? 'GENERATOR' : 'SHORE ON', cls: 'ok' }
+      : { t: 'SHORE OFF', cls: 'bad' };
+  } else m.shore = { t: 'NOT INSTALLED', cls: 'mut' };
+  if (s.power && typeof s.power === 'object'){
+    const pm = powerModel(s);
+    if (pm.totalAmps != null)
+      m.shore = { t: 'SHORE ' + pm.totalAmps.toFixed(1) + ' A',
+        cls: pm.totalAmps > 48 ? 'bad' : (pm.totalAmps > 40 ? 'warn' : 'ok') };
+  }
+  if (typeof b.soc === 'number'){
+    const word = b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'LOAD' : 'FLOAT');
+    m.batt = { t: Math.round(b.soc) + '% · ' + word,
+      cls: b.soc < 20 ? 'bad' : (b.soc < 40 ? 'warn' : 'ok') };
+  } else m.batt = { t: '–', cls: 'mut' };
+  if (typeof s.depthFt === 'number') m.depth = { t: s.depthFt.toFixed(1) + ' FT', cls: 'nav' };
+  else m.depth = live ? { t: 'OFFLINE', cls: 'mut' } : { t: '–', cls: 'mut' };
+  m.net = s.network
+    ? { t: String(s.network).toUpperCase() + (live ? ' · LIVE' : ' · DEMO'), cls: live ? 'ok' : 'mut' }
+    : { t: '–', cls: 'mut' };
+  if (s.anchor && s.anchor.alarm) m.alarms = { t: 'ANCHOR ALARM', cls: 'bad' };
+  else if (s.moved && s.moved.alarm) m.alarms = { t: 'BOAT MOVED', cls: 'bad' };
+  else if (opts && opts.stale) m.alarms = { t: 'PI OFFLINE', cls: 'bad' };
+  else if (Array.isArray(s.alerts) && s.alerts.length)
+    m.alarms = { t: s.alerts.length + (s.alerts.length === 1 ? ' ALERT' : ' ALERTS'), cls: 'bad' };
+  else if (typeof b.soc === 'number' && b.soc < 20) m.alarms = { t: 'LOW BATTERY', cls: 'bad' };
+  else m.alarms = { t: 'NO ALARMS', cls: 'ok' };
+  m.upd = s.sentAt && !isNaN(Date.parse(s.sentAt))
+    ? { t: fmtClock(new Date(s.sentAt)), cls: 'mut' } : { t: '–', cls: 'mut' };
+  return m;
+}
+
+/* ---------- tanks & engines models (demo until the sensors publish) ---------- */
+const DEMO_TANKS = { freshPct: 68, blackPct: 32, fuelPct: 74 };
+function tanksModel(s){
+  const src = (s.tanks && typeof s.tanks === 'object') ? s.tanks : DEMO_TANKS;
+  const row = (lab, pct, kind) => {
+    if (typeof pct !== 'number') return { lab, pct: null, cls: '' };
+    let cls = 'good';
+    if (kind === 'black') cls = pct >= 90 ? 'bad' : (pct >= 75 ? 'warn' : '');
+    else cls = pct < 15 ? 'bad' : (pct < 30 ? 'warn' : 'good');
+    return { lab, pct: Math.max(0, Math.min(100, Math.round(pct))), cls };
+  };
+  return { demo: !s.tanks, rows: [
+    row('FRESH WATER', src.freshPct, 'fresh'),
+    row('BLACK WATER', src.blackPct, 'black'),
+    row('FUEL', src.fuelPct, 'fuel')] };
+}
+const DEMO_ENGINES = {
+  port: { rpm: 1820, coolantF: 178, oilPsi: 57, volts: 14.2, hours: 1243.6 },
+  starboard: { rpm: 1845, coolantF: 181, oilPsi: 59, volts: 14.1, hours: 1241.2 },
+  generator: { rpm: 1800, coolantF: 174, oilPsi: 62, volts: 120, hz: 60.0, loadPct: 38, hours: 412.5 }
+};
+function enginesModel(s){
+  const src = (s.engines && typeof s.engines === 'object') ? s.engines : DEMO_ENGINES;
+  const num = v => typeof v === 'number' ? v : null;
+  const grp = (name, e, gen) => {
+    if (!e || typeof e !== 'object') return { name, missing: true };
+    const stats = [
+      ['COOLANT', typeof e.coolantF === 'number' ? Math.round(e.coolantF) + ' °F' : '–'],
+      ['OIL PRESSURE', typeof e.oilPsi === 'number' ? Math.round(e.oilPsi) + ' PSI' : '–'],
+      [gen ? 'AC VOLTAGE' : 'VOLTAGE', typeof e.volts === 'number' ? e.volts + ' V' : '–'],
+    ];
+    if (gen){
+      stats.push(['FREQUENCY', typeof e.hz === 'number' ? e.hz.toFixed(1) + ' HZ' : '–']);
+      stats.push(['LOAD', typeof e.loadPct === 'number' ? Math.round(e.loadPct) + ' %' : '–']);
+    }
+    stats.push(['HOURS', typeof e.hours === 'number' ? e.hours.toFixed(1) : '–']);
+    return { name, gen, rpm: typeof e.rpm === 'number' ? Math.round(e.rpm) : null,
+      coolantF: num(e.coolantF), oilPsi: num(e.oilPsi), volts: num(e.volts),
+      hz: num(e.hz), loadPct: num(e.loadPct), stats };
+  };
+  return { demo: !s.engines, groups: [
+    grp('PORT ENGINE', src.port, false),
+    grp('STARBOARD ENGINE', src.starboard, false),
+    grp('GENERATOR', src.generator, true)] };
+}
+/* ---------- shore power model (PZEM legs; demo until they publish) ---------- */
+const DEMO_POWER = {
+  l1: { volts: 119.8, amps: 6.4, watts: 742, hz: 60.0, pf: 0.97, kwh: 12.4 },
+  l2: { volts: 120.6, amps: 3.1, watts: 355, hz: 60.0, pf: 0.95, kwh: 8.1 }
+};
+function powerModel(s){
+  const src = (s.power && typeof s.power === 'object') ? s.power : DEMO_POWER;
+  const leg = raw => {
+    const e = (raw && typeof raw === 'object') ? raw : {};
+    const num = v => typeof v === 'number' ? v : null;
+    return { volts: num(e.volts), amps: num(e.amps), watts: num(e.watts),
+             hz: num(e.hz), pf: num(e.pf), kwh: num(e.kwh) };
+  };
+  const l1 = leg(src.l1), l2 = leg(src.l2);
+  const sum = (a, b) => (a != null || b != null) ? (a || 0) + (b || 0) : null;
+  return { demo: !s.power, l1, l2,
+           totalWatts: sum(l1.watts, l2.watts), totalAmps: sum(l1.amps, l2.amps) };
+}
+function shoreAmpsColor(a){
+  if (typeof a !== 'number') return '#7fa3b5';
+  return a > 48 ? '#ff6b5e' : (a > 40 ? '#f0a832' : '#3ddc84');
+}
+const SHORE_AMP_ZONES = [{from: 40, to: 48, color: '#f0a832'}, {from: 48, to: 50, color: '#ff6b5e'}];
+
+/* ---------- alert limits (echoed by the Pi as alertSettings) ---------- */
+const ALERT_FIELDS = [
+  ['socLowPct', 'HOUSE BATTERY LOW (%)'],
+  ['voltsLow', 'HOUSE VOLTAGE LOW (V)'],
+  ['voltsHigh', 'HOUSE VOLTAGE HIGH (V)'],
+  ['blackHighPct', 'BLACK WATER HIGH (%)'],
+  ['freshLowPct', 'FRESH WATER LOW (%)'],
+  ['fuelLowPct', 'FUEL LOW (%)'],
+  ['roomTempHighF', 'ROOM TEMP HIGH (\u00b0F)'],
+  ['humidityHighPct', 'HUMIDITY HIGH (%)'],
+  ['coolantHighF', 'COOLANT HIGH (\u00b0F)'],
+  ['oilLowPsi', 'OIL PRESSURE LOW (PSI)'],
+];
+const ALERT_UNITS = { socLowPct: '%', voltsLow: ' V', voltsHigh: ' V',
+  blackHighPct: '%', freshLowPct: '%', fuelLowPct: '%',
+  roomTempHighF: ' \u00b0F', humidityHighPct: '%', coolantHighF: ' \u00b0F',
+  oilLowPsi: ' psi' };
+const ALERT_LOW_KEYS = new Set(['socLowPct', 'voltsLow', 'freshLowPct', 'fuelLowPct', 'oilLowPsi']);
+function fmtNum(v){
+  return typeof v === 'number' ? String(Math.round(v * 100) / 100) : '\u2013';
+}
+function alertText(a){
+  const base = String(a.key || '').split(':')[0];
+  const unit = ALERT_UNITS[base] || '';
+  const verb = ALERT_LOW_KEYS.has(base) ? 'below' : 'above';
+  return a.label + ' ' + fmtNum(a.value) + unit + ' ' + verb + ' ' +
+    fmtNum(a.limit) + unit + ' limit';
+}
+function alertSettingsMatch(a, b){
+  if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return false;
+  return ALERT_FIELDS.every(([k]) => {
+    const x = typeof a[k] === 'number' ? a[k] : null;
+    const y = typeof b[k] === 'number' ? b[k] : null;
+    return x === y || (x !== null && y !== null && Math.abs(x - y) < 1e-9);
+  });
+}
+function eventsModel(s){
+  const evs = Array.isArray(s.events) ? s.events : [];
+  return evs.filter(e => e && e.text).map(e => {
+    const kind = String(e.kind || '');
+    let color = '#7fa3b5';
+    if (kind === 'alert' || /(alarm|low|lost)$/.test(kind) || kind.endsWith('-alarm')) color = '#ff6b5e';
+    else if (kind.endsWith('-ok')) color = '#3ddc84';
+    return { timeText: fmtDayTime(e.t), text: String(e.text), color };
+  });
+}
+</script>
+
+<script>
+/* ================= renderers ================= */
+const $ = id => document.getElementById(id);
+const OFFLINE = '<span class="off">SENSOR OFFLINE</span>';
+const NOTINST = '<span class="off">NOT INSTALLED</span>';
+
+function renderStrip(s, stale){
+  const m = stripModel(s, true, { stale });
+  const put = (id, f) => { const el = $(id); el.textContent = f.t; el.className = 'val ' + f.cls; };
+  put('stShore', m.shore); put('stBatt', m.batt); put('stDepth', m.depth);
+  put('stNet', m.net); put('stAlarms', m.alarms); put('stUpd', m.upd);
+}
+
+
+/* ---------- active alert-limit breaches banner ---------- */
+function renderAlerts(s){
+  const list = Array.isArray(s.alerts) ? s.alerts : [];
+  const el = $('alertsBanner');
+  if (!list.length){
+    el.classList.remove('show');
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML = list.map(a => '&#9888; ' + escText(alertText(a))).join('<br>');
+  el.classList.add('show');
+}
+
+/* ---------- alert limits form ---------- */
+function buildAlertForm(){
+  $('alertForm').innerHTML = ALERT_FIELDS.map(([key, lab]) =>
+    `<label class="al-field"><span>${lab}</span>` +
+    `<input id="al_${key}" type="number" step="any" inputmode="decimal"></label>`).join('');
+}
+function readAlertForm(){
+  const out = {};
+  ALERT_FIELDS.forEach(([key]) => {
+    const el = $('al_' + key);
+    const raw = el && typeof el.value === 'string' ? el.value.trim() : '';
+    const v = raw === '' ? null : Number(raw);
+    out[key] = (v !== null && isFinite(v)) ? v : null;
+  });
+  return out;
+}
+function prefillAlertForm(settings){
+  ALERT_FIELDS.forEach(([key]) => {
+    const el = $('al_' + key);
+    if (!el || document.activeElement === el) return;
+    el.value = typeof settings[key] === 'number' ? settings[key] : '';
+  });
+}
+function renderEvents(s){
+  const rows = eventsModel(s);
+  $('eventsBody').innerHTML = rows.length
+    ? rows.map(r => `<div class="ev-row"><span class="ev-dot" style="background:${r.color}"></span>` +
+        `<span class="ev-time">${escText(r.timeText)}</span><span class="ev-text">${escText(r.text)}</span></div>`).join('')
+    : '<div class="ev-empty">No events recorded yet.</div>';
+}
+
+
+/* ---------- active alerts card ---------- */
+function renderAlertsList(s){
+  const list = Array.isArray(s.alerts) ? s.alerts : [];
+  $('alertsBody').innerHTML = list.length
+    ? list.map(a => `<div class="alert-row">&#9888; ${escText(alertText(a))}</div>`).join('')
+    : '<div class="ev-empty">No active alerts. Every limit is within bounds.</div>';
+}
+
+/* ---------- anchor watch ---------- */
+function drawAnchorPlot(anchor, gps){
+  const el = $('anchorPlot');
+  const m = anchorPlotModel(anchor, gps);
+  let out = `<circle cx="${m.cx}" cy="${m.cy}" r="${m.r}" fill="none" stroke="${m.alarm ? '#ff6b5e' : (m.armed ? '#3ddc84' : '#1c3d57')}" stroke-width="2"/>`;
+  out += `<circle cx="${m.cx}" cy="${m.cy}" r="${(m.r / 2).toFixed(1)}" fill="none" stroke="#1c3d57" stroke-width="1"/>`;
+  out += `<text x="${m.cx}" y="${m.cy - m.r - 6}" fill="#7fa3b5" font-size="9" font-weight="700" text-anchor="middle">N</text>`;
+  out += `<text x="${m.cx}" y="${m.cy + 4}" fill="#c9a86a" font-size="13" text-anchor="middle">&#9875;</text>`;
+  if (m.pts.length > 1)
+    out += `<polyline points="${m.pts.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ')}" fill="none" stroke="#38c6da" stroke-width="1.5" opacity="0.8"/>`;
+  m.pts.forEach(p => {
+    out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="1.8" fill="#38c6da" opacity="0.7"/>`;
+  });
+  if (m.boat)
+    out += `<circle cx="${m.boat.x.toFixed(1)}" cy="${m.boat.y.toFixed(1)}" r="4.5" fill="#e9f2f6" stroke="#38c6da" stroke-width="2"/>`;
+  if (!m.armed)
+    out += `<text x="${m.cx}" y="${m.cy + m.r + 16}" fill="#7fa3b5" font-size="9" letter-spacing="1.5" text-anchor="middle">NOT ARMED</text>`;
+  el.innerHTML = out;
+}
+let qbCmdWaiting = null; // { armed, at } while an anchor command awaits the Pi
+let qbCmdPoll = null;
+function renderAnchor(s, data){
+  const an = (s.anchor && typeof s.anchor === 'object') ? s.anchor : null;
+  const stateEl = $('anchorState');
+  const detailEl = $('anchorDetail');
+  const alarmEl = $('anchorAlarm');
+  const statusEl = $('anchorCmdStatus');
+  drawAnchorPlot(an, s.gps);
+  alarmEl.classList.toggle('show', !!(an && an.alarm === true));
+  if (!an) {
+    stateEl.textContent = 'NOT REPORTED';
+    stateEl.style.color = 'var(--muted)';
+    detailEl.textContent = '';
+  } else if (an.armed) {
+    stateEl.textContent = 'ARMED · CONFIRMED BY THE PI';
+    stateEl.style.color = an.alarm ? 'var(--red)' : 'var(--green)';
+    const parts = [];
+    if (typeof an.distanceFt === 'number') parts.push(Math.round(an.distanceFt) + ' ft from anchor');
+    if (typeof an.radiusFt === 'number') parts.push('radius ' + Math.round(an.radiusFt) + ' ft');
+    detailEl.textContent = parts.join(' · ');
+    if (typeof an.radiusFt === 'number' && !qbCmdWaiting)
+      $('anchorRadius').value = Math.round(an.radiusFt);
+  } else {
+    stateEl.textContent = 'DISARMED';
+    stateEl.style.color = 'var(--muted)';
+    detailEl.textContent = '';
+  }
+  if (qbCmdWaiting && !data.commandPending) {
+    const wanted = qbCmdWaiting.armed;
+    qbCmdWaiting = null;
+    setCmdButtons(false);
+    statusEl.textContent = (an && an.armed === wanted)
+      ? 'Confirmed by the Pi: anchor watch is ' + (wanted ? 'ARMED.' : 'DISARMED.')
+      : 'The Pi picked up the command.';
+  }
+}
+function setCmdButtons(disabled){
+  $('armBtn').disabled = disabled;
+  $('disarmBtn').disabled = disabled;
+}
+async function sendAnchorCommand(armed){
+  const statusEl = $('anchorCmdStatus');
+  if (qbCmdWaiting) return;
+  let radiusFt = parseInt($('anchorRadius').value, 10);
+  if (!Number.isFinite(radiusFt)) radiusFt = 150;
+  radiusFt = Math.max(25, Math.min(2000, radiusFt));
+  setCmdButtons(true);
+  statusEl.textContent = 'Sending command…';
+  try {
+    const r = await fetch('/queenbee/api/command', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'anchor', armed, radiusFt }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    statusEl.textContent = 'Command failed to send. Try again.';
+    setCmdButtons(false);
+    return;
+  }
+  qbCmdWaiting = { armed, at: Date.now() };
+  statusEl.textContent = 'Command sent, waiting for the Pi to confirm… it picks commands up within about 15 seconds when it is online. The watch only shows ARMED once the Pi confirms it.';
+  if (qbCmdPoll) clearInterval(qbCmdPoll);
+  let tries = 0;
+  qbCmdPoll = setInterval(async () => {
+    tries++;
+    await load();
+    if (!qbCmdWaiting || tries >= 36) {
+      clearInterval(qbCmdPoll);
+      qbCmdPoll = null;
+      if (qbCmdWaiting) {
+        qbCmdWaiting = null;
+        setCmdButtons(false);
+        statusEl.textContent = 'No confirmation from the Pi yet. It may be offline; the command stays open for 10 minutes.';
+      }
+    }
+  }, 5000);
+}
+$('armBtn').addEventListener('click', () => sendAnchorCommand(true));
+$('disarmBtn').addEventListener('click', () => sendAnchorCommand(false));
+
+
+/* ---------- boat-moved watch ---------- */
+let qbMovedWaiting = null; // { enabled, at } while a moved command awaits the Pi
+let qbMovedPoll = null;
+function renderMoved(s, data){
+  const mv = (s.moved && typeof s.moved === 'object') ? s.moved : null;
+  const stateEl = $('movedState');
+  const detailEl = $('movedDetail');
+  const banner = $('movedAlarm');
+  banner.classList.toggle('show', !!(mv && mv.alarm === true));
+  if (mv && mv.alarm === true)
+    banner.textContent = 'BOAT MOVED \u00b7 ' + Math.round(mv.distanceFt) + ' FT FROM ITS REST POSITION (LIMIT ' + Math.round(mv.thresholdFt) + ' FT)';
+  if (!mv) {
+    stateEl.textContent = 'NOT REPORTED';
+    stateEl.style.color = 'var(--muted)';
+    detailEl.textContent = '';
+  } else if (mv.alarm) {
+    stateEl.textContent = 'ALARM';
+    stateEl.style.color = 'var(--red)';
+    detailEl.textContent = Math.round(mv.distanceFt) + ' ft from its rest position \u00b7 limit ' + Math.round(mv.thresholdFt) + ' ft';
+  } else if (mv.enabled) {
+    stateEl.textContent = 'ENABLED \u00b7 CONFIRMED BY THE PI';
+    stateEl.style.color = 'var(--green)';
+    const parts = [];
+    if (typeof mv.distanceFt === 'number') parts.push(Math.round(mv.distanceFt) + ' ft from rest position');
+    else parts.push('rest point not latched yet');
+    if (typeof mv.thresholdFt === 'number') parts.push('limit ' + Math.round(mv.thresholdFt) + ' ft');
+    detailEl.textContent = parts.join(' \u00b7 ');
+    if (typeof mv.thresholdFt === 'number' && !qbMovedWaiting)
+      $('movedThreshold').value = Math.round(mv.thresholdFt);
+  } else {
+    stateEl.textContent = 'DISABLED';
+    stateEl.style.color = 'var(--muted)';
+    detailEl.textContent = '';
+  }
+  if (qbMovedWaiting && data && !data.commandPending) {
+    const wanted = qbMovedWaiting.enabled;
+    qbMovedWaiting = null;
+    setMovedButtons(false);
+    $('movedCmdStatus').textContent = (mv && mv.enabled === wanted)
+      ? 'Confirmed by the Pi: boat-moved watch is ' + (wanted ? 'ENABLED.' : 'DISABLED.')
+      : 'The Pi picked up the command.';
+  }
+}
+function setMovedButtons(disabled){
+  $('movedEnableBtn').disabled = disabled;
+  $('movedDisableBtn').disabled = disabled;
+}
+async function sendMovedCommand(enabled){
+  const statusEl = $('movedCmdStatus');
+  if (qbMovedWaiting) return;
+  let thresholdFt = parseInt($('movedThreshold').value, 10);
+  if (!Number.isFinite(thresholdFt)) thresholdFt = 300;
+  thresholdFt = Math.max(25, Math.min(10000, thresholdFt));
+  setMovedButtons(true);
+  statusEl.textContent = 'Sending command\u2026';
+  try {
+    const r = await fetch('/queenbee/api/command', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'moved', enabled, thresholdFt }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    statusEl.textContent = 'Command failed to send. Try again.';
+    setMovedButtons(false);
+    return;
+  }
+  qbMovedWaiting = { enabled, at: Date.now() };
+  statusEl.textContent = 'Command sent, waiting for the Pi to confirm\u2026 it picks commands up within about 15 seconds when it is online. The watch only shows ENABLED once the Pi confirms it.';
+  if (qbMovedPoll) clearInterval(qbMovedPoll);
+  let tries = 0;
+  qbMovedPoll = setInterval(async () => {
+    tries++;
+    await load();
+    if (!qbMovedWaiting || tries >= 36) {
+      clearInterval(qbMovedPoll);
+      qbMovedPoll = null;
+      if (qbMovedWaiting) {
+        qbMovedWaiting = null;
+        setMovedButtons(false);
+        statusEl.textContent = 'No confirmation from the Pi yet. It may be offline; the command stays open for 10 minutes.';
+      }
+    }
+  }, 5000);
+}
+$('movedEnableBtn').addEventListener('click', () => sendMovedCommand(true));
+$('movedDisableBtn').addEventListener('click', () => sendMovedCommand(false));
+
+/* ---------- alert limits ---------- */
+let qbAlertsWaiting = null; // settings object while an alerts command awaits the Pi
+let qbAlertsPoll = null;
+let alertEchoSeen = null;
+function renderAlertSettings(s, data){
+  const cur = (s.alertSettings && typeof s.alertSettings === 'object') ? s.alertSettings : null;
+  if (qbAlertsWaiting && data && !data.commandPending) {
+    const wanted = qbAlertsWaiting;
+    qbAlertsWaiting = null;
+    $('alertSaveBtn').disabled = false;
+    $('alertSaveStatus').textContent = (cur && alertSettingsMatch(cur, wanted))
+      ? 'Confirmed by the Pi: alert limits updated.'
+      : 'The Pi picked up the command.';
+  }
+  if (!cur) return;
+  const sig = JSON.stringify(cur);
+  if (sig === alertEchoSeen) return;
+  alertEchoSeen = sig;
+  prefillAlertForm(cur);
+}
+$('alertSaveBtn').addEventListener('click', async () => {
+  const statusEl = $('alertSaveStatus');
+  if (qbAlertsWaiting) return;
+  const settings = readAlertForm();
+  $('alertSaveBtn').disabled = true;
+  statusEl.textContent = 'Sending command\u2026';
+  try {
+    const r = await fetch('/queenbee/api/command', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'alerts', settings }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    statusEl.textContent = 'Command failed to send. Check the values and try again.';
+    $('alertSaveBtn').disabled = false;
+    return;
+  }
+  qbAlertsWaiting = settings;
+  statusEl.textContent = 'Command sent, waiting for the Pi to confirm\u2026 it picks commands up within about 15 seconds when it is online.';
+  if (qbAlertsPoll) clearInterval(qbAlertsPoll);
+  let tries = 0;
+  qbAlertsPoll = setInterval(async () => {
+    tries++;
+    await load();
+    if (!qbAlertsWaiting || tries >= 36) {
+      clearInterval(qbAlertsPoll);
+      qbAlertsPoll = null;
+      if (qbAlertsWaiting) {
+        qbAlertsWaiting = null;
+        $('alertSaveBtn').disabled = false;
+        statusEl.textContent = 'No confirmation from the Pi yet. It may be offline; the command stays open for 10 minutes.';
+      }
+    }
+  }, 5000);
+});
+
+
+let qbReceivedAt = null;
+let qbRefreshPoll = null;
+async function load(){
+  try {
+    const r = await fetch('/queenbee/api/latest.json', { credentials: 'same-origin' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    if (data.receivedAt) qbReceivedAt = data.receivedAt;
+    const line = $('updatedLine');
+    const banner = $('staleBanner');
+    if (!data.snapshot){
+      line.textContent = 'No update has been received from the boat yet.';
+      banner.classList.remove('show');
+      return;
+    }
+    const s = data.snapshot;
+    const when = new Date(data.receivedAt).toLocaleString('en-US',
+      { timeZone: 'America/New_York', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+    line.innerHTML = 'Last update <b>' + agoText(data.ageSeconds) + '</b> &middot; received ' + when;
+    const stale = data.ageSeconds > 15 * 60;
+    line.classList.toggle('stale', stale);
+    banner.classList.toggle('show', stale);
+    renderStrip(s, stale);
+    renderAlerts(s);
+    renderAlertsList(s);
+    renderMoved(s, data);
+    renderAnchor(s, data);
+    renderEvents(s);
+    renderAlertSettings(s, data);
+  } catch (e) {
+    $('updatedLine').textContent = 'Could not load the latest update. Retrying\u2026';
+  }
+}
+buildAlertForm();
+load();
+setInterval(load, 60000);
+
+</script>
+
+<script>
+/* ---------- web push notifications ---------- */
+const pushState = { sub: null, supported: true };
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function pushRefreshStatus() {
+  if (!pushState.supported) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/queenbee/');
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    pushState.sub = sub;
+    $('pushStatus').textContent = sub ? 'Enabled on this device.' : 'Not enabled on this device.';
+    $('pushEnableBtn').disabled = !!sub;
+    $('pushDisableBtn').disabled = !sub;
+    $('pushTestBtn').disabled = !sub;
+  } catch (e) {
+    $('pushStatus').textContent = 'Could not check notification status on this device.';
+  }
+}
+async function pushEnable() {
+  const status = $('pushStatus');
+  try {
+    status.textContent = 'Asking permission…';
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { status.textContent = 'Permission was not granted.'; return; }
+    const reg = await navigator.serviceWorker.register('/queenbee/sw.js');
+    await navigator.serviceWorker.ready;
+    const r = await fetch('/queenbee/api/push/key', { credentials: 'same-origin' });
+    if (!r.ok) throw new Error('key HTTP ' + r.status);
+    const keyData = await r.json();
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+    });
+    const resp = await fetch('/queenbee/api/push/subscribe', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sub.toJSON()),
+    });
+    if (!resp.ok) throw new Error('subscribe HTTP ' + resp.status);
+    await pushRefreshStatus();
+  } catch (e) {
+    status.textContent = 'Enabling notifications failed: ' + e.message;
+  }
+}
+async function pushDisable() {
+  const status = $('pushStatus');
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/queenbee/');
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub) {
+      await fetch('/queenbee/api/push/unsubscribe', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: sub.endpoint }),
+      });
+      await sub.unsubscribe();
+    }
+    await pushRefreshStatus();
+  } catch (e) {
+    status.textContent = 'Disabling notifications failed: ' + e.message;
+  }
+}
+async function pushTestSend() {
+  const status = $('pushStatus');
+  try {
+    status.textContent = 'Sending test…';
+    const body = pushState.sub ? { endpoint: pushState.sub.endpoint } : {};
+    const r = await fetch('/queenbee/api/push/test', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error('test HTTP ' + r.status);
+    status.textContent = 'Test sent. It should arrive on this device in a few seconds.';
+  } catch (e) {
+    status.textContent = 'Test failed: ' + e.message;
+  }
+}
+if (!('PushManager' in window) || !('serviceWorker' in navigator) || !('Notification' in window)) {
+  pushState.supported = false;
+  $('pushStatus').textContent = 'Not supported in this browser.';
+  $('pushEnableBtn').disabled = true;
+  $('pushDisableBtn').disabled = true;
+  $('pushTestBtn').disabled = true;
+} else {
+  $('pushEnableBtn').addEventListener('click', pushEnable);
+  $('pushDisableBtn').addEventListener('click', pushDisable);
+  $('pushTestBtn').addEventListener('click', pushTestSend);
+  pushRefreshStatus();
+}
+
+
+$('refreshBtn').addEventListener('click', async () => {
+  const btn = $('refreshBtn');
+  const line = $('updatedLine');
+  if (qbRefreshPoll) return;
+  btn.disabled = true;
+  const before = qbReceivedAt;
+  try {
+    const r = await fetch('/queenbee/api/refresh', { method: 'POST', credentials: 'same-origin' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    line.textContent = 'Refresh request failed. Try again in a moment.';
+    btn.disabled = false;
+    return;
+  }
+  line.textContent = 'Refresh requested. Asking the boat for a fresh snapshot…';
+  let tries = 0;
+  qbRefreshPoll = setInterval(async () => {
+    tries++;
+    await load();
+    if ((qbReceivedAt && qbReceivedAt !== before) || tries >= 24) {
+      clearInterval(qbRefreshPoll);
+      qbRefreshPoll = null;
+      btn.disabled = false;
+      if (!qbReceivedAt || qbReceivedAt === before) {
+        line.textContent = 'No fresh snapshot yet. The boat may be offline; the request stays open for 10 minutes.';
+      }
+    }
+  }, 5000);
+});
+
+</script>
+</body>
+</html>
