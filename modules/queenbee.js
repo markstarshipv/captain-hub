@@ -86,6 +86,126 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     else return null;
     return out;
   }
+  // ---- weather relay ------------------------------------------------
+  // The Pi's own Open-Meteo fetch cannot get out through the marina
+  // network: direct DNS is refused and the marina DNS returns nothing
+  // for api.open-meteo.com (diagnosed aboard 2026-12-23, the same wall
+  // that blocks Raspberry Pi Connect). The hub therefore fetches the
+  // weather server-side for the boat's position and hands it to the
+  // Pi on the pending poll; push.py files it as weather.json and the
+  // collector falls back to it while its own fetch fails. The payload
+  // is shaped EXACTLY like the state.json "weather" section collect.py
+  // produces (same keys, imperial units, same WMO wording), so the
+  // pages cannot tell the two sources apart. Fetched at most every
+  // 30 minutes, and only when the latest snapshot carries a GPS fix.
+  const WEATHER_CONDITIONS = {
+    0: 'Clear', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast',
+    45: 'Fog', 48: 'Fog',
+    51: 'Light drizzle', 53: 'Drizzle', 55: 'Drizzle',
+    56: 'Freezing drizzle', 57: 'Freezing drizzle',
+    61: 'Light rain', 63: 'Rain', 65: 'Heavy rain',
+    66: 'Freezing rain', 67: 'Freezing rain',
+    71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains',
+    80: 'Light showers', 81: 'Showers', 82: 'Heavy showers',
+    85: 'Snow showers', 86: 'Snow showers',
+    95: 'Thunderstorm', 96: 'Thunderstorm, hail', 99: 'Thunderstorm, hail',
+  };
+  const WEATHER_TTL_MS = 30 * 60 * 1000;   // refresh cadence, as on the Pi
+  const WEATHER_RETRY_MS = 5 * 60 * 1000;  // first-success retry cadence
+  let weatherCache = null;    // last good payload (a weather section)
+  let weatherAttemptAt = 0;   // wall-clock ms of the last fetch attempt
+  function roundN(val, nd) {
+    const f = Math.pow(10, nd);
+    return Math.round(val * f) / f;
+  }
+  // Mirror of collect.py's parse_weather: Open-Meteo 'current'
+  // payloads -> the state.json weather section, or null when the
+  // forecast carries no usable conditions.
+  function parseWeather(forecast, marine) {
+    if (!forecast || typeof forecast !== 'object') return null;
+    const cur = forecast.current;
+    if (!cur || typeof cur !== 'object' ||
+        typeof cur.temperature_2m !== 'number') return null;
+    const out = {};
+    const put = (key, val, nd = 1) => {
+      if (typeof val === 'number' && Number.isFinite(val)) out[key] = roundN(val, nd);
+    };
+    put('tempF', cur.temperature_2m);
+    put('feelsF', cur.apparent_temperature);
+    if (typeof cur.relative_humidity_2m === 'number') {
+      out.humidityPct = Math.round(cur.relative_humidity_2m);
+    }
+    if (typeof cur.weather_code === 'number') {
+      out.conditions = WEATHER_CONDITIONS[Math.trunc(cur.weather_code)] || 'Unknown';
+    }
+    put('windMph', cur.wind_speed_10m);
+    if (typeof cur.wind_direction_10m === 'number') {
+      out.windDirDeg = ((Math.round(cur.wind_direction_10m) % 360) + 360) % 360;
+    }
+    put('gustMph', cur.wind_gusts_10m);
+    if (typeof cur.pressure_msl === 'number') {
+      out.pressureInHg = roundN(cur.pressure_msl / 33.8639, 2); // hPa -> inHg
+    }
+    if (marine && typeof marine === 'object' &&
+        marine.current && typeof marine.current === 'object') {
+      const mc = marine.current;
+      if (typeof mc.wave_height === 'number') {
+        out.waveFt = roundN(mc.wave_height * 3.28084, 1); // m -> ft
+      }
+      put('wavePeriodSec', mc.wave_period);
+    }
+    out.fetchedAt = new Date().toISOString();
+    return out;
+  }
+  async function getJson(url) {
+    const resp = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status + ' from ' + url.split('?')[0]);
+    return resp.json();
+  }
+  // Mirror of collect.py's fetch_weather: same endpoints, same fields.
+  async function fetchHubWeather(lat, lon) {
+    const fparams = new URLSearchParams({
+      latitude: lat.toFixed(4), longitude: lon.toFixed(4),
+      current: 'temperature_2m,relative_humidity_2m,apparent_temperature,' +
+               'weather_code,wind_speed_10m,wind_direction_10m,' +
+               'wind_gusts_10m,pressure_msl',
+      temperature_unit: 'fahrenheit', wind_speed_unit: 'mph',
+    });
+    const forecast = await getJson('https://api.open-meteo.com/v1/forecast?' + fparams);
+    let marine = null;
+    try {
+      const mparams = new URLSearchParams({
+        latitude: lat.toFixed(4), longitude: lon.toFixed(4),
+        current: 'wave_height,wave_period',
+      });
+      marine = await getJson('https://marine-api.open-meteo.com/v1/marine?' + mparams);
+    } catch { marine = null; } // inland point or marine API hiccup: no waves
+    return parseWeather(forecast, marine);
+  }
+  // The weather section for the pending poll, or null when none is
+  // available (no GPS fix yet, or every fetch so far has failed).
+  // Attempts are throttled: 30 min once a payload exists, 5 min while
+  // the first success is still outstanding. A failed attempt keeps
+  // the last good payload, exactly as the Pi's own loop does.
+  async function pendingWeather() {
+    const waitMs = weatherCache ? WEATHER_TTL_MS : WEATHER_RETRY_MS;
+    if (Date.now() - weatherAttemptAt < waitMs) return weatherCache;
+    let row = null;
+    try { await ready; row = await latest(); } catch { return weatherCache; }
+    const gps = row && row.snapshot && row.snapshot.gps;
+    if (!gps || typeof gps.lat !== 'number' || typeof gps.lon !== 'number') {
+      return weatherCache; // no fix known: never fetch
+    }
+    weatherAttemptAt = Date.now();
+    try {
+      const payload = await fetchHubWeather(gps.lat, gps.lon);
+      if (payload) weatherCache = payload;
+    } catch (e) {
+      console.error('queenbee weather relay:', e.message);
+    }
+    return weatherCache;
+  }
+
   // The Pi echoes the settings it loaded as snapshot.alertSettings; a
   // pending alerts command clears when the echo matches it.
   function alertSettingsMatch(echo, settings) {
@@ -426,8 +546,9 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
 
   // The Pi polls this (token only) for a refresh request and any pending
   // command. Superset of /api/refresh-pending, which stays for the pusher
-  // already running aboard.
-  router.get('/api/pending', (req, res) => {
+  // already running aboard. Also carries the hub-relayed weather section
+  // when one is available (see the weather relay above).
+  router.get('/api/pending', async (req, res) => {
     if (!tokenOk(req)) return res.status(403).json({ error: 'Forbidden' });
     const cmd = currentCommand();
     let command = null;
@@ -441,7 +562,12 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
         command.settings = cmd.settings;
       }
     }
-    res.json({ refreshPending: refreshPending(), command });
+    const out = { refreshPending: refreshPending(), command };
+    try {
+      const w = await pendingWeather();
+      if (w) out.weather = w;
+    } catch (e) { console.error('queenbee weather relay:', e.message); }
+    res.json(out);
   });
 
   // The Pi acknowledges a command (token only) once it has applied it.
@@ -734,7 +860,8 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
 
   return { router, _push: { evaluateUpdate, checkStale, notifyAll, pushStore, ensureVapid },
-           _share: { active: shareActive } };
+           _share: { active: shareActive },
+           _weather: { parseWeather, fetchHubWeather, pendingWeather } };
 }
 
 module.exports = { createQueenBee };
