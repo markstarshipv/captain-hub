@@ -93,6 +93,13 @@
   .eng-stat{background:var(--panel2); border:1px solid #12293d; border-radius:9px; padding:8px 10px;}
   .eng-stat .lab{font-size:8.5px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
   .eng-stat .v{font-size:16.5px; font-weight:800; margin-top:2px;}
+  .eng-gauges{display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px;}
+  .eng-gcell{flex:1 1 118px; min-width:108px;}
+  .eng-gcell.main{flex:1.5 1 180px; min-width:170px;}
+  .eng-gcell .gauge{max-width:148px;}
+  .eng-gcell.main .gauge{max-width:235px;}
+  .eng-gcell .gauge-val{font-size:20px; margin-top:-12px;}
+  .eng-gcell.main .gauge-val{font-size:29px; margin-top:-16px;}
 
   /* ---------- history & events ---------- */
   .hist-axis{display:flex; justify-content:space-between; font-size:10px;
@@ -359,6 +366,48 @@ function ampsColor(a){
   return a > 0.3 ? '#3ddc84' : '#38c6da';
 }
 
+/* ---------- engine gauge specs (ranges + zone colors) ---------- */
+const RPM_ZONES = [{from: 2600, to: 2800, color: '#f0a832'}, {from: 2800, to: 3000, color: '#ff6b5e'}];
+const COOLANT_ZONES = [{from: 195, to: 205, color: '#f0a832'}, {from: 205, to: 220, color: '#ff6b5e'}];
+const OIL_ZONES = [{from: 0, to: 15, color: '#ff6b5e'}, {from: 15, to: 25, color: '#f0a832'}];
+const GEN_VOLT_ZONES = [{from: 100, to: 110, color: '#ff6b5e'}, {from: 110, to: 115, color: '#f0a832'}, {from: 125, to: 130, color: '#f0a832'}, {from: 130, to: 140, color: '#ff6b5e'}];
+const HZ_ZONES = [{from: 55, to: 58, color: '#ff6b5e'}, {from: 58, to: 59, color: '#f0a832'}, {from: 61, to: 62, color: '#f0a832'}, {from: 62, to: 65, color: '#ff6b5e'}];
+const LOAD_ZONES = [{from: 80, to: 95, color: '#f0a832'}, {from: 95, to: 100, color: '#ff6b5e'}];
+function rpmColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v > 2800 ? '#ff6b5e' : (v > 2600 ? '#f0a832' : '#3ddc84');
+}
+function coolantColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v > 205 ? '#ff6b5e' : (v > 195 ? '#f0a832' : '#3ddc84');
+}
+function oilColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v < 15 ? '#ff6b5e' : (v < 25 ? '#f0a832' : '#3ddc84');
+}
+function engVoltsColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 11.8 || v > 15) return '#ff6b5e';
+  if (v < 12.2) return '#f0a832';
+  return '#3ddc84';
+}
+function genVoltsColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 110 || v > 130) return '#ff6b5e';
+  if (v < 115 || v > 125) return '#f0a832';
+  return '#3ddc84';
+}
+function hzColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  if (v < 58 || v > 62) return '#ff6b5e';
+  if (v < 59 || v > 61) return '#f0a832';
+  return '#3ddc84';
+}
+function loadColor(v){
+  if (typeof v !== 'number') return '#7fa3b5';
+  return v > 95 ? '#ff6b5e' : (v > 80 ? '#f0a832' : '#3ddc84');
+}
+
 /* ---------- small pure helpers ---------- */
 function escText(v){
   return String(v == null ? '' : v).replace(/[&<>"']/g,
@@ -579,6 +628,7 @@ const DEMO_ENGINES = {
 };
 function enginesModel(s){
   const src = (s.engines && typeof s.engines === 'object') ? s.engines : DEMO_ENGINES;
+  const num = v => typeof v === 'number' ? v : null;
   const grp = (name, e, gen) => {
     if (!e || typeof e !== 'object') return { name, missing: true };
     const stats = [
@@ -591,7 +641,9 @@ function enginesModel(s){
       stats.push(['LOAD', typeof e.loadPct === 'number' ? Math.round(e.loadPct) + ' %' : '–']);
     }
     stats.push(['HOURS', typeof e.hours === 'number' ? e.hours.toFixed(1) : '–']);
-    return { name, rpm: typeof e.rpm === 'number' ? Math.round(e.rpm) : null, stats };
+    return { name, gen, rpm: typeof e.rpm === 'number' ? Math.round(e.rpm) : null,
+      coolantF: num(e.coolantF), oilPsi: num(e.oilPsi), volts: num(e.volts),
+      hz: num(e.hz), loadPct: num(e.loadPct), stats };
   };
   return { demo: !s.engines, groups: [
     grp('PORT ENGINE', src.port, false),
@@ -694,15 +746,44 @@ function renderTanks(s){
 function renderEngines(s){
   const m = enginesModel(s);
   $('enginesBadge').style.display = m.demo ? '' : 'none';
-  $('enginesBody').innerHTML = m.groups.map(g => {
+  const jobs = [];
+  const cell = (id, main, valText, lab, color) =>
+    `<div class="eng-gcell${main ? ' main' : ''}"><svg class="gauge" id="${id}" viewBox="0 0 170 118"></svg>` +
+    `<div class="gauge-val" style="color:${color}">${valText}</div>` +
+    `<div class="gauge-lab">${lab}</div></div>`;
+  $('enginesBody').innerHTML = m.groups.map((g, gi) => {
     if (g.missing)
       return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${g.name}</span>${NOTINST}</div></div>`;
-    return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${g.name}</span>` +
-      `<span class="eng-rpm">${g.rpm == null ? '–' : g.rpm}<span class="unit"> RPM</span></span></div>` +
+    const cells = [];
+    const add = (key, val, min, max, color, zones, valText, lab, main) => {
+      const id = 'engG' + gi + key;
+      cells.push(cell(id, main, valText, lab, color));
+      jobs.push([id, val, min, max, color, zones]);
+    };
+    add('Rpm', g.rpm, 0, 3000, rpmColor(g.rpm), RPM_ZONES,
+      g.rpm == null ? '–' : String(g.rpm), 'RPM', true);
+    add('Cool', g.coolantF, 100, 220, coolantColor(g.coolantF), COOLANT_ZONES,
+      g.coolantF == null ? '–' : Math.round(g.coolantF) + ' \u00b0F', 'COOLANT', false);
+    add('Oil', g.oilPsi, 0, 100, oilColor(g.oilPsi), OIL_ZONES,
+      g.oilPsi == null ? '–' : Math.round(g.oilPsi) + ' PSI', 'OIL PRESSURE', false);
+    if (g.gen){
+      add('Volts', g.volts, 100, 140, genVoltsColor(g.volts), GEN_VOLT_ZONES,
+        g.volts == null ? '–' : Math.round(g.volts) + ' V', 'AC VOLTAGE', false);
+      add('Hz', g.hz, 55, 65, hzColor(g.hz), HZ_ZONES,
+        g.hz == null ? '–' : g.hz.toFixed(1) + ' HZ', 'FREQUENCY', false);
+      add('Load', g.loadPct, 0, 100, loadColor(g.loadPct), LOAD_ZONES,
+        g.loadPct == null ? '–' : Math.round(g.loadPct) + ' %', 'LOAD', false);
+    } else {
+      add('Volts', g.volts, 10, 16, engVoltsColor(g.volts), VOLT_ZONES,
+        g.volts == null ? '–' : g.volts.toFixed(1) + ' V', 'VOLTAGE', false);
+    }
+    return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${g.name}</span></div>` +
+      `<div class="eng-gauges">${cells.join('')}</div>` +
       `<div class="eng-stats">` + g.stats.map(([lab, v]) =>
         `<div class="eng-stat"><div class="lab">${lab}</div><div class="v">${v}</div></div>`).join('') +
       `</div></div>`;
   }).join('');
+  jobs.forEach(j => drawGauge($(j[0]), j[1], j[2], j[3], j[4], j[5]));
 }
 
 function renderEvents(s){
