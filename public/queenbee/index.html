@@ -1768,12 +1768,17 @@ function renderShare(){
 async function loadShare(){
   try {
     const r = await fetch('/queenbee/api/share', { credentials: 'same-origin' });
-    if (r.ok){
-      const data = await r.json();
-      shareLinks = Array.isArray(data.links) ? data.links : [];
-      renderShare();
-    }
-  } catch (e) { /* the control stays quiet */ }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    shareLinks = Array.isArray(data.links) ? data.links : [];
+    renderShare();
+  } catch (e) {
+    // Never fail silently: a minted link the page cannot list is
+    // indistinguishable from a link that does not exist. Keep the
+    // current list as-is and say so, briefly, in the control area.
+    const info = $('shareInfo');
+    if (info && !info.textContent) info.textContent = 'Links unavailable: ' + e.message;
+  }
 }
 $('shareCreateBtn').addEventListener('click', async () => {
   const info = $('shareInfo');
@@ -1788,6 +1793,17 @@ $('shareCreateBtn').addEventListener('click', async () => {
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    // Render the new link straight from the POST response. The list
+    // reload below is only a refresh: if it fails (flaky connection,
+    // standalone-app fetch hiccup), the minted link must still appear
+    // with its SHOW / COPY buttons instead of vanishing silently.
+    if (data && data.id && data.url){
+      shareLinks = shareLinks.filter(l => l.id !== data.id);
+      shareLinks.push({ id: data.id, name: data.name,
+        hideLocation: !!data.hideLocation,
+        url: data.url, expiresAt: data.expiresAt });
+      renderShare();
+    }
     info.textContent = '';
     $('shareName').value = '';
     $('shareHideLoc').checked = false;
