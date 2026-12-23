@@ -295,6 +295,7 @@
       <h3>BATTERY DETAIL</h3>
       <div class="sub" style="font-size:13.5px">
         <b>IP22 CHARGER</b> <span id="chargerVal">&ndash;</span><br>
+        <span id="ip22Row" style="display:none"><b>IP22 BLUETOOTH</b> <span id="ip22Val">&ndash;</span><br></span>
         <b>STARTER BANK</b> <span id="starterVal">&ndash;</span><br>
         <b>SHORE POWER</b> <span id="shoreVal">&ndash;</span><br>
         <b>TIME TO DISCHARGE</b> <span id="ttdVal">&ndash;</span>
@@ -917,6 +918,15 @@ function renderBatteryDetail(s){
   const b = s.battery || {};
   $('chargerVal').innerHTML = typeof b.chargerAmps === 'number'
     ? b.chargerAmps.toFixed(1) + ' A' : OFFLINE;
+  // The charger's own Bluetooth Instant Readout, beside the
+  // Cerbo-reported figure above; shown only while it is fresh.
+  const ip = s.ip22 || {};
+  const ipOk = typeof ip.volts === 'number' && typeof ip.amps === 'number'
+    && typeof ip.ageSec === 'number' && ip.ageSec < 60;
+  $('ip22Row').style.display = ipOk ? '' : 'none';
+  if (ipOk) $('ip22Val').textContent = ip.volts.toFixed(2) + ' V · '
+    + ip.amps.toFixed(1) + ' A'
+    + (ip.state ? ' · ' + String(ip.state).toUpperCase() : '');
   $('starterVal').innerHTML = typeof b.starterVolts === 'number'
     ? b.starterVolts.toFixed(2) + ' V' : OFFLINE;
   $('shoreVal').innerHTML = (s.shore && typeof s.shore.connected === 'boolean')
