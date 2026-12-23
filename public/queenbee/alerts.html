@@ -125,6 +125,23 @@
     background:var(--panel2); border:1px solid var(--border); color:var(--text);
     font-size:14px; font-weight:700;}
   .pow-grand{margin-top:14px; font-size:18px; font-weight:800; letter-spacing:1px;}
+  .al-field select{width:158px; padding:8px 10px; border-radius:8px;
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    font-size:13px; font-weight:700;}
+  .energy-row{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;}
+  .energy-fig{flex:1; min-width:104px; background:var(--panel2);
+    border:1px solid var(--border); border-radius:10px; padding:10px 12px; text-align:center;}
+  .energy-fig .lab{font-size:9px; letter-spacing:1.8px; color:var(--muted); font-weight:700;}
+  .energy-fig .v{font-size:17px; font-weight:800; margin-top:3px;}
+  .energy-fig .unit{font-size:11px; color:var(--muted); font-weight:600;}
+  .energy-fig.sel{border-color:var(--gold);}
+  .energy-fig.sel .v{font-size:23px; color:var(--gold);}
+  .energy-trend{width:100%; display:block; margin-top:12px;}
+  .pi-line{font-size:11px; letter-spacing:1.5px; color:var(--muted);
+    font-weight:600; padding:0 4px 10px;}
+  a.pi-line{display:block; text-decoration:none;}
+  a.pi-line:hover{color:var(--cyan);}
+
   #movedStatus{color:var(--muted);}
   #movedStatus.armed{color:var(--green);}
   #movedStatus.alarm{color:var(--red);}
@@ -179,6 +196,7 @@
     <nav class="pagetabs">
       <a class="ptab" href="/queenbee">MONITOR</a>
       <a class="ptab active" href="/queenbee/alerts">ALERTS</a>
+      <a class="ptab" href="/queenbee/system">SYSTEM</a>
     </nav>
     <div class="spacer"></div>
     <button class="home" id="refreshBtn" type="button">REFRESH</button>
@@ -248,10 +266,10 @@
 
   <div class="grid" style="margin-top:12px">
     <div class="card wide">
-      <h3>ALERT LIMITS</h3>
+      <h3>SETTINGS</h3>
       <div id="alertForm"></div>
       <div class="anchor-controls">
-        <button class="ctl-btn" id="alertSaveBtn" type="button">SAVE LIMITS</button>
+        <button class="ctl-btn" id="alertSaveBtn" type="button">SAVE SETTINGS</button>
         <span class="cmd-status" id="alertSaveStatus"></span>
       </div>
       <div class="foot-note">BLANK MEANS THAT CHECK IS OFF &middot; SAVING SENDS THE LIMITS TO THE PI, WHICH CONFIRMS WHAT IT LOADED</div>
@@ -639,6 +657,22 @@ const DEMO_POWER = {
   l1: { volts: 119.8, amps: 6.4, watts: 742, hz: 60.0, pf: 0.97, kwh: 12.4 },
   l2: { volts: 120.6, amps: 3.1, watts: 355, hz: 60.0, pf: 0.95, kwh: 8.1 }
 };
+const DEMO_ENERGY_DAILY = (() => {
+  const base = [6.2, 5.8, 7.1, 6.6, 5.4, 8.2, 9.0, 6.8, 5.9, 6.4,
+                7.7, 5.2, 6.1, 8.8, 7.3, 6.0, 5.6, 7.9, 8.4, 6.7,
+                5.5, 6.9, 7.2, 5.7, 6.3, 8.1, 7.6, 6.5, 5.8, 4.6];
+  const today = new Date();
+  return base.map((kwh, i) => ({
+    date: new Date(today.getTime() - (29 - i) * 86400e3).toISOString().slice(0, 10),
+    kwh }));
+})();
+const DEMO_ENERGY = {
+  today: { l1: 3.2, l2: 1.4, combined: 4.6 },
+  d7: { l1: 21.5, l2: 9.8, combined: 31.3 },
+  d30: { l1: 88.4, l2: 41.2, combined: 129.6 },
+  total: { l1: 412.6, l2: 238.9, combined: 651.5 },
+  daily: DEMO_ENERGY_DAILY,
+};
 function powerModel(s){
   const src = (s.power && typeof s.power === 'object') ? s.power : DEMO_POWER;
   const leg = raw => {
@@ -649,14 +683,54 @@ function powerModel(s){
   };
   const l1 = leg(src.l1), l2 = leg(src.l2);
   const sum = (a, b) => (a != null || b != null) ? (a || 0) + (b || 0) : null;
+  const per = raw => {
+    const e = (raw && typeof raw === 'object') ? raw : {};
+    const num = v => typeof v === 'number' ? v : null;
+    return { l1: num(e.l1), l2: num(e.l2), combined: num(e.combined) };
+  };
+  const energy = !s.power ? DEMO_ENERGY : {
+    today: per(src.kwhToday), d7: per(src.kwh7d), d30: per(src.kwh30d),
+    total: per(src.kwhTotal),
+    daily: Array.isArray(src.energyDaily) ? src.energyDaily : [],
+  };
+  const viewRaw = s.alertSettings && s.alertSettings.energyView;
+  const energyView = ['total', 'week', 'month', 'trend'].includes(viewRaw) ? viewRaw : 'total';
   return { demo: !s.power, l1, l2,
-           totalWatts: sum(l1.watts, l2.watts), totalAmps: sum(l1.amps, l2.amps) };
+           totalWatts: sum(l1.watts, l2.watts), totalAmps: sum(l1.amps, l2.amps),
+           energy, energyView };
 }
 function shoreAmpsColor(a){
   if (typeof a !== 'number') return '#7fa3b5';
   return a > 48 ? '#ff6b5e' : (a > 40 ? '#f0a832' : '#3ddc84');
 }
 const SHORE_AMP_ZONES = [{from: 40, to: 48, color: '#f0a832'}, {from: 48, to: 50, color: '#ff6b5e'}];
+
+/* ---------- Pi self-instrumentation ---------- */
+function piModel(s){
+  const p = (s.pi && typeof s.pi === 'object') ? s.pi : null;
+  if (!p) return null;
+  const num = v => typeof v === 'number' ? v : null;
+  return { load1: num(p.cpuLoad1), load5: num(p.load5), load15: num(p.load15),
+    memPct: num(p.memPct), memUsedMb: num(p.memUsedMb), memTotalMb: num(p.memTotalMb),
+    tempC: num(p.tempC), diskPct: num(p.diskPct),
+    diskUsedGb: num(p.diskUsedGb), diskTotalGb: num(p.diskTotalGb),
+    uptimeSec: num(p.uptimeSec),
+    services: (p.services && typeof p.services === 'object') ? p.services : null };
+}
+function piTempColor(t){
+  if (typeof t !== 'number') return '#7fa3b5';
+  return t > 80 ? '#ff6b5e' : (t > 70 ? '#f0a832' : '#e9f2f6');
+}
+function piLineHtml(s){
+  const m = piModel(s);
+  if (!m) return '<span class="off">PI SYSTEM NOT REPORTED</span>';
+  const seg = v => v == null ? '<span class="off">\u2013</span>' : v;
+  return 'PI \u00b7 CPU LOAD ' + seg(m.load1 != null ? m.load1.toFixed(2) : null) +
+    ' \u00b7 RAM ' + seg(m.memPct != null ? Math.round(m.memPct) + '%' : null) +
+    ' \u00b7 <span style="color:' + piTempColor(m.tempC) + '">TEMP ' +
+    (m.tempC != null ? m.tempC.toFixed(0) + '\u00b0C' : '\u2013') + '</span>' +
+    ' \u00b7 DISK ' + seg(m.diskPct != null ? Math.round(m.diskPct) + '%' : null);
+}
 
 /* ---------- alert limits (echoed by the Pi as alertSettings) ---------- */
 const ALERT_FIELDS = [
@@ -688,11 +762,13 @@ function alertText(a){
 }
 function alertSettingsMatch(a, b){
   if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return false;
-  return ALERT_FIELDS.every(([k]) => {
+  const nums = ALERT_FIELDS.every(([k]) => {
     const x = typeof a[k] === 'number' ? a[k] : null;
     const y = typeof b[k] === 'number' ? b[k] : null;
     return x === y || (x !== null && y !== null && Math.abs(x - y) < 1e-9);
   });
+  const view = o => ['total', 'week', 'month', 'trend'].includes(o.energyView) ? o.energyView : null;
+  return nums && view(a) === view(b);
 }
 function eventsModel(s){
   const evs = Array.isArray(s.events) ? s.events : [];
@@ -737,7 +813,14 @@ function renderAlerts(s){
 function buildAlertForm(){
   $('alertForm').innerHTML = ALERT_FIELDS.map(([key, lab]) =>
     `<label class="al-field"><span>${lab}</span>` +
-    `<input id="al_${key}" type="number" step="any" inputmode="decimal"></label>`).join('');
+    `<input id="al_${key}" type="number" step="any" inputmode="decimal"></label>`).join('') +
+    `<label class="al-field"><span>ENERGY VIEW (SHORE CARD)</span>` +
+    `<select id="al_energyView">` +
+    `<option value="">DEFAULT (TOTAL)</option>` +
+    `<option value="total">TOTAL</option>` +
+    `<option value="week">LAST 7 DAYS</option>` +
+    `<option value="month">LAST 30 DAYS</option>` +
+    `<option value="trend">30-DAY TREND</option></select></label>`;
 }
 function readAlertForm(){
   const out = {};
@@ -747,6 +830,8 @@ function readAlertForm(){
     const v = raw === '' ? null : Number(raw);
     out[key] = (v !== null && isFinite(v)) ? v : null;
   });
+  const sel = $('al_energyView');
+  out.energyView = sel && sel.value ? sel.value : null;
   return out;
 }
 function prefillAlertForm(settings){
@@ -755,6 +840,9 @@ function prefillAlertForm(settings){
     if (!el || document.activeElement === el) return;
     el.value = typeof settings[key] === 'number' ? settings[key] : '';
   });
+  const sel = $('al_energyView');
+  if (sel && document.activeElement !== sel)
+    sel.value = typeof settings.energyView === 'string' ? settings.energyView : '';
 }
 function renderEvents(s){
   const rows = eventsModel(s);

@@ -65,8 +65,10 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken,
     humidityHighPct: [10, 100], coolantHighF: [120, 260],
     oilLowPsi: [1, 60] };
   const ALERT_KEYS = Object.keys(ALERT_RANGES);
-  // Returns {key: number-or-null} for every known key, or null when
-  // the input is not an object or carries an invalid value.
+  const ENERGY_VIEWS = ['total', 'week', 'month', 'trend'];
+  // Returns the sanitized settings (every limit key as number-or-null,
+  // plus the energyView display setting as string-or-null), or null
+  // when the input is not an object or carries an invalid value.
   function sanitizeAlertSettings(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
     const out = {};
@@ -77,17 +79,23 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken,
       if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) return null;
       out[key] = v;
     }
+    const view = input.energyView;
+    if (view === null || view === undefined) out.energyView = null;
+    else if (ENERGY_VIEWS.includes(view)) out.energyView = view;
+    else return null;
     return out;
   }
-  // The Pi echoes the limits it loaded as snapshot.alertSettings; a
+  // The Pi echoes the settings it loaded as snapshot.alertSettings; a
   // pending alerts command clears when the echo matches it.
   function alertSettingsMatch(echo, settings) {
     if (!echo || typeof echo !== 'object' || !settings) return false;
-    return ALERT_KEYS.every(k => {
+    const nums = ALERT_KEYS.every(k => {
       const a = typeof echo[k] === 'number' ? echo[k] : null;
       const b = typeof settings[k] === 'number' ? settings[k] : null;
       return a === b || (a !== null && b !== null && Math.abs(a - b) < 1e-9);
     });
+    const view = v => (typeof v === 'string' && ENERGY_VIEWS.includes(v)) ? v : null;
+    return nums && view(echo.energyView) === view(settings.energyView);
   }
 
   // ---- Web Push storage -------------------------------------------
@@ -577,6 +585,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken,
   });
 
   router.get('/alerts', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'alerts.html')));
+  router.get('/system', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'system.html')));
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
 

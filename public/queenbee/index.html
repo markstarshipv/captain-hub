@@ -125,6 +125,23 @@
     background:var(--panel2); border:1px solid var(--border); color:var(--text);
     font-size:14px; font-weight:700;}
   .pow-grand{margin-top:14px; font-size:18px; font-weight:800; letter-spacing:1px;}
+  .al-field select{width:158px; padding:8px 10px; border-radius:8px;
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    font-size:13px; font-weight:700;}
+  .energy-row{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;}
+  .energy-fig{flex:1; min-width:104px; background:var(--panel2);
+    border:1px solid var(--border); border-radius:10px; padding:10px 12px; text-align:center;}
+  .energy-fig .lab{font-size:9px; letter-spacing:1.8px; color:var(--muted); font-weight:700;}
+  .energy-fig .v{font-size:17px; font-weight:800; margin-top:3px;}
+  .energy-fig .unit{font-size:11px; color:var(--muted); font-weight:600;}
+  .energy-fig.sel{border-color:var(--gold);}
+  .energy-fig.sel .v{font-size:23px; color:var(--gold);}
+  .energy-trend{width:100%; display:block; margin-top:12px;}
+  .pi-line{font-size:11px; letter-spacing:1.5px; color:var(--muted);
+    font-weight:600; padding:0 4px 10px;}
+  a.pi-line{display:block; text-decoration:none;}
+  a.pi-line:hover{color:var(--cyan);}
+
   #movedStatus{color:var(--muted);}
   #movedStatus.armed{color:var(--green);}
   #movedStatus.alarm{color:var(--red);}
@@ -186,6 +203,7 @@
     <nav class="pagetabs">
       <a class="ptab active" href="/queenbee">MONITOR</a>
       <a class="ptab" href="/queenbee/alerts">ALERTS</a>
+      <a class="ptab" href="/queenbee/system">SYSTEM</a>
     </nav>
     <div class="spacer"></div>
     <button class="home" id="refreshBtn" type="button">REFRESH</button>
@@ -214,6 +232,7 @@
   </div>
   </div>
 
+  <a class="pi-line" id="piLine" href="/queenbee/system"></a>
   <div class="updated" id="updatedLine">Waiting for the first update from the boat&hellip;</div>
   <div class="banner" id="staleBanner">No update has arrived in over 15 minutes. The Pi may be offline, the boat network may be down, or the boat may be away from the marina connection. The readings below are the last ones received.</div>
 
@@ -694,6 +713,22 @@ const DEMO_POWER = {
   l1: { volts: 119.8, amps: 6.4, watts: 742, hz: 60.0, pf: 0.97, kwh: 12.4 },
   l2: { volts: 120.6, amps: 3.1, watts: 355, hz: 60.0, pf: 0.95, kwh: 8.1 }
 };
+const DEMO_ENERGY_DAILY = (() => {
+  const base = [6.2, 5.8, 7.1, 6.6, 5.4, 8.2, 9.0, 6.8, 5.9, 6.4,
+                7.7, 5.2, 6.1, 8.8, 7.3, 6.0, 5.6, 7.9, 8.4, 6.7,
+                5.5, 6.9, 7.2, 5.7, 6.3, 8.1, 7.6, 6.5, 5.8, 4.6];
+  const today = new Date();
+  return base.map((kwh, i) => ({
+    date: new Date(today.getTime() - (29 - i) * 86400e3).toISOString().slice(0, 10),
+    kwh }));
+})();
+const DEMO_ENERGY = {
+  today: { l1: 3.2, l2: 1.4, combined: 4.6 },
+  d7: { l1: 21.5, l2: 9.8, combined: 31.3 },
+  d30: { l1: 88.4, l2: 41.2, combined: 129.6 },
+  total: { l1: 412.6, l2: 238.9, combined: 651.5 },
+  daily: DEMO_ENERGY_DAILY,
+};
 function powerModel(s){
   const src = (s.power && typeof s.power === 'object') ? s.power : DEMO_POWER;
   const leg = raw => {
@@ -704,14 +739,54 @@ function powerModel(s){
   };
   const l1 = leg(src.l1), l2 = leg(src.l2);
   const sum = (a, b) => (a != null || b != null) ? (a || 0) + (b || 0) : null;
+  const per = raw => {
+    const e = (raw && typeof raw === 'object') ? raw : {};
+    const num = v => typeof v === 'number' ? v : null;
+    return { l1: num(e.l1), l2: num(e.l2), combined: num(e.combined) };
+  };
+  const energy = !s.power ? DEMO_ENERGY : {
+    today: per(src.kwhToday), d7: per(src.kwh7d), d30: per(src.kwh30d),
+    total: per(src.kwhTotal),
+    daily: Array.isArray(src.energyDaily) ? src.energyDaily : [],
+  };
+  const viewRaw = s.alertSettings && s.alertSettings.energyView;
+  const energyView = ['total', 'week', 'month', 'trend'].includes(viewRaw) ? viewRaw : 'total';
   return { demo: !s.power, l1, l2,
-           totalWatts: sum(l1.watts, l2.watts), totalAmps: sum(l1.amps, l2.amps) };
+           totalWatts: sum(l1.watts, l2.watts), totalAmps: sum(l1.amps, l2.amps),
+           energy, energyView };
 }
 function shoreAmpsColor(a){
   if (typeof a !== 'number') return '#7fa3b5';
   return a > 48 ? '#ff6b5e' : (a > 40 ? '#f0a832' : '#3ddc84');
 }
 const SHORE_AMP_ZONES = [{from: 40, to: 48, color: '#f0a832'}, {from: 48, to: 50, color: '#ff6b5e'}];
+
+/* ---------- Pi self-instrumentation ---------- */
+function piModel(s){
+  const p = (s.pi && typeof s.pi === 'object') ? s.pi : null;
+  if (!p) return null;
+  const num = v => typeof v === 'number' ? v : null;
+  return { load1: num(p.cpuLoad1), load5: num(p.load5), load15: num(p.load15),
+    memPct: num(p.memPct), memUsedMb: num(p.memUsedMb), memTotalMb: num(p.memTotalMb),
+    tempC: num(p.tempC), diskPct: num(p.diskPct),
+    diskUsedGb: num(p.diskUsedGb), diskTotalGb: num(p.diskTotalGb),
+    uptimeSec: num(p.uptimeSec),
+    services: (p.services && typeof p.services === 'object') ? p.services : null };
+}
+function piTempColor(t){
+  if (typeof t !== 'number') return '#7fa3b5';
+  return t > 80 ? '#ff6b5e' : (t > 70 ? '#f0a832' : '#e9f2f6');
+}
+function piLineHtml(s){
+  const m = piModel(s);
+  if (!m) return '<span class="off">PI SYSTEM NOT REPORTED</span>';
+  const seg = v => v == null ? '<span class="off">\u2013</span>' : v;
+  return 'PI \u00b7 CPU LOAD ' + seg(m.load1 != null ? m.load1.toFixed(2) : null) +
+    ' \u00b7 RAM ' + seg(m.memPct != null ? Math.round(m.memPct) + '%' : null) +
+    ' \u00b7 <span style="color:' + piTempColor(m.tempC) + '">TEMP ' +
+    (m.tempC != null ? m.tempC.toFixed(0) + '\u00b0C' : '\u2013') + '</span>' +
+    ' \u00b7 DISK ' + seg(m.diskPct != null ? Math.round(m.diskPct) + '%' : null);
+}
 
 /* ---------- alert limits (echoed by the Pi as alertSettings) ---------- */
 const ALERT_FIELDS = [
@@ -743,11 +818,13 @@ function alertText(a){
 }
 function alertSettingsMatch(a, b){
   if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return false;
-  return ALERT_FIELDS.every(([k]) => {
+  const nums = ALERT_FIELDS.every(([k]) => {
     const x = typeof a[k] === 'number' ? a[k] : null;
     const y = typeof b[k] === 'number' ? b[k] : null;
     return x === y || (x !== null && y !== null && Math.abs(x - y) < 1e-9);
   });
+  const view = o => ['total', 'week', 'month', 'trend'].includes(o.energyView) ? o.energyView : null;
+  return nums && view(a) === view(b);
 }
 function eventsModel(s){
   const evs = Array.isArray(s.events) ? s.events : [];
@@ -886,6 +963,7 @@ function renderEngines(s){
 }
 
 /* ---------- shore power card (PZEM legs) ---------- */
+function renderPi(s){ $('piLine').innerHTML = piLineHtml(s); }
 function renderPower(s){
   const m = powerModel(s);
   $('powerBadge').style.display = m.demo ? '' : 'none';
@@ -908,9 +986,45 @@ function renderPower(s){
   };
   $('powerBody').innerHTML = legHtml('LEG 1 \u00b7 L1', m.l1, 1) + legHtml('LEG 2 \u00b7 L2', m.l2, 2) +
     `<div class="pow-grand">TOTAL ${m.totalWatts == null ? '\u2013' : Math.round(m.totalWatts) + ' W'}` +
-    (m.totalAmps != null ? ' \u00b7 ' + m.totalAmps.toFixed(1) + ' A' : '') + '</div>';
+    (m.totalAmps != null ? ' \u00b7 ' + m.totalAmps.toFixed(1) + ' A' : '') + '</div>' + energyRowHtml(m);
   drawGauge($('powG1Amps'), m.l1.amps, 0, 50, shoreAmpsColor(m.l1.amps), SHORE_AMP_ZONES);
   drawGauge($('powG2Amps'), m.l2.amps, 0, 50, shoreAmpsColor(m.l2.amps), SHORE_AMP_ZONES);
+}
+
+/* ---------- shore energy periods + 30-day trend ---------- */
+function energyRowHtml(m){
+  const e = m.energy || {};
+  const fig = (key, lab, per) => {
+    if (!per || typeof per.combined !== 'number') return '';
+    const sel = m.energyView === key;
+    const legs = (typeof per.l1 === 'number' ? 'L1 ' + per.l1.toFixed(1) + ' kWh' : '') +
+      (typeof per.l2 === 'number' ? ' \u00b7 L2 ' + per.l2.toFixed(1) + ' kWh' : '');
+    return `<div class="energy-fig${sel ? ' sel' : ''}" title="${legs}"><div class="lab">${lab}</div>` +
+      `<div class="v">${per.combined.toFixed(1)}<span class="unit"> kWh</span></div></div>`;
+  };
+  let out = '<div class="energy-row">' +
+    fig('today', 'TODAY', e.today) + fig('week', 'LAST 7 DAYS', e.d7) +
+    fig('month', 'LAST 30 DAYS', e.d30) + fig('total', 'TOTAL', e.total) + '</div>';
+  if (m.energyView === 'trend' && Array.isArray(e.daily) && e.daily.length)
+    out += energyTrendSvg(e.daily);
+  return out;
+}
+function energyTrendSvg(daily){
+  const W = 600, H = 148, base = 116;
+  const max = Math.max(...daily.map(d => d.kwh || 0), 0.1);
+  const bw = W / daily.length;
+  let bars = '';
+  daily.forEach((d, i) => {
+    const v = typeof d.kwh === 'number' ? d.kwh : 0;
+    const h = Math.max(1, (v / max) * 92);
+    const x = i * bw + 1;
+    bars += `<rect x="${x.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}" fill="${v === max ? '#c9a86a' : '#1c4d6e'}"><title>${escText(d.date)}: ${v} kWh</title></rect>`;
+    if (i % 5 === 0)
+      bars += `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${base + 14}" fill="#7fa3b5" font-size="8.5" text-anchor="middle">${escText(String(d.date).slice(5))}</text>`;
+  });
+  return `<svg class="energy-trend" id="powerTrend" viewBox="0 0 ${W} ${H}" role="img" aria-label="30 day energy trend">` +
+    `<text x="2" y="12" fill="#7fa3b5" font-size="9" letter-spacing="1.5">KWH PER DAY \u00b7 MAX ${max.toFixed(1)}</text>` +
+    `<line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="#1c3d57"/>` + bars + '</svg>';
 }
 
 function renderHistory(s){
@@ -1139,6 +1253,7 @@ async function load(){
     renderTide(s);
     renderWeather(s);
     renderPower(s);
+    renderPi(s);
     renderAis(s);
   } catch (e) {
     $('updatedLine').textContent = 'Could not load the latest update. Retrying…';
