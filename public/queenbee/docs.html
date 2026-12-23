@@ -237,6 +237,7 @@
         <thead><tr><th>EQUIPMENT</th><th>WHAT IT FEEDS</th><th>TO</th><th>INTERVAL</th></tr></thead>
         <tbody>
       <tr><td class="name">Victron Cerbo GX</td><td>House battery shunt (state of charge, volts, amps), IP22 charger output, starter battery voltage, AC/shore input state</td><td>The Pi, over MQTT on the boat network</td><td>Continuous</td></tr>
+      <tr class="planned"><td class="name">Victron IP22 charger, Bluetooth (planned)</td><td>The charger broadcasts its output as Victron Instant Readout advertisements, and the Pi's Bluetooth radio will listen for them, giving the dashboard the charger's own readings alongside the Cerbo's</td><td>The Pi, direct over Bluetooth</td><td>Planned: needs the charger's broadcast encryption key, read once from VictronConnect and typed on the Pi only</td></tr>
       <tr><td class="name">Quark-elec A032 gateway</td><td>GPS position, speed and heading, and depth, from the boat's NMEA 0183 network</td><td>The Pi (192.168.33.12, TCP port 2000)</td><td>Continuous stream</td></tr>
       <tr><td class="name">Quark-elec A051T AIS receiver</td><td>AIS targets</td><td>The Pi (192.168.33.11, TCP port 2000)</td><td>Continuous; targets expire after 15 minutes without an update</td></tr>
       <tr><td class="name">Quark-elec A031 multiplexer</td><td>Combines the NMEA feeds on the boat network</td><td>The boat network (192.168.33.10)</td><td>Continuous</td></tr>
