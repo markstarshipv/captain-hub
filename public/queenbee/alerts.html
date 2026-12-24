@@ -745,17 +745,19 @@ const ALERT_FIELDS = [
   ['humidityHighPct', 'HUMIDITY HIGH (%)'],
   ['coolantHighF', 'COOLANT HIGH (\u00b0F)'],
   ['oilLowPsi', 'OIL PRESSURE LOW (PSI)'],
+  ['bilgeCyclePerHour', 'BILGE PUMP CYCLES PER HOUR (MAX)'],
 ];
 const ALERT_UNITS = { socLowPct: '%', voltsLow: ' V', voltsHigh: ' V',
   blackHighPct: '%', freshLowPct: '%', fuelLowPct: '%',
   roomTempHighF: ' \u00b0F', humidityHighPct: '%', coolantHighF: ' \u00b0F',
-  oilLowPsi: ' psi' };
+  oilLowPsi: ' psi', bilgeCycle: ' runs/hr' };
 const ALERT_LOW_KEYS = new Set(['socLowPct', 'voltsLow', 'freshLowPct', 'fuelLowPct', 'oilLowPsi']);
 function fmtNum(v){
   return typeof v === 'number' ? String(Math.round(v * 100) / 100) : '\u2013';
 }
 function alertText(a){
   const base = String(a.key || '').split(':')[0];
+  if (base === 'bilgeHighWater') return a.label + ' HIGH WATER';
   const unit = ALERT_UNITS[base] || '';
   const verb = ALERT_LOW_KEYS.has(base) ? 'below' : 'above';
   return a.label + ' ' + fmtNum(a.value) + unit + ' ' + verb + ' ' +

@@ -64,7 +64,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     voltsHigh: [12, 18], blackHighPct: [1, 100], freshLowPct: [0, 99],
     fuelLowPct: [0, 99], roomTempHighF: [40, 140],
     humidityHighPct: [10, 100], coolantHighF: [120, 260],
-    oilLowPsi: [1, 60] };
+    oilLowPsi: [1, 60], bilgeCyclePerHour: [1, 120] };
   const ALERT_KEYS = Object.keys(ALERT_RANGES);
   const ENERGY_VIEWS = ['total', 'week', 'month', 'trend'];
   // Returns the sanitized settings (every limit key as number-or-null,
@@ -443,8 +443,13 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
       for (const a of payload.alerts) {
         if (a && a.key) {
           activeNow[a.key] = true;
-          texts[a.key] = 'Alert: ' + (a.label || a.key) + ' is ' + a.value +
-            ' (limit ' + a.limit + ')';
+          // Bilge high water is an alarm, not a limit breach: its
+          // breach carries no numeric value/limit, so the generic
+          // text would read nonsense. Name the zone instead.
+          texts[a.key] = String(a.key).startsWith('bilgeHighWater')
+            ? 'Bilge high water: ' + (a.label || 'bilge')
+            : 'Alert: ' + (a.label || a.key) + ' is ' + a.value +
+              ' (limit ' + a.limit + ')';
         }
       }
     }

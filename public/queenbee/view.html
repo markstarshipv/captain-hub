@@ -305,6 +305,13 @@
     </div>
   </div>
 
+  <div class="grid" style="margin-top:12px" id="sec-bilge">
+    <div class="card wide" id="bilgeCard">
+      <h3 style="margin:0">BILGE<span class="badge-demo" id="bilgeBadge">DEMO DATA</span></h3>
+      <div id="bilgeBody"></div>
+    </div>
+  </div>
+
   <div class="grid" style="margin-top:12px" id="sec-shore">
     <div class="card wide" id="powerCard">
       <h3 style="margin:0">SHORE POWER<span class="badge-demo" id="powerBadge">DEMO DATA</span></h3>
@@ -910,6 +917,35 @@ function enginesModel(s){
     grp('STARBOARD ENGINE', src.starboard, false),
     grp('GENERATOR', src.generator, true)] };
 }
+/* ---------- bilge model (demo until the bilge nodes publish) ---------- */
+const DEMO_BILGE = {
+  engineRoom: { running: false, highWater: false, runsToday: 3, runs24h: 5,
+    runsLastHour: 0, lastRunDurSec: 42 },
+  forward: { running: false, highWater: false, runsToday: 1, runs24h: 2,
+    runsLastHour: 0, lastRunDurSec: 35 }
+};
+function bilgeModel(s){
+  const src = (s.bilge && typeof s.bilge === 'object') ? s.bilge : DEMO_BILGE;
+  const num = v => typeof v === 'number' ? v : null;
+  const zone = (name, z) => {
+    if (!z || typeof z !== 'object') return { name, missing: true };
+    let lastRun = z.lastRunAt;
+    if (typeof lastRun !== 'string' && !s.bilge)
+      lastRun = new Date(Date.now() - 47 * 60000).toISOString(); // demo
+    const dur = num(z.lastRunDurSec);
+    return { name, missing: false,
+      running: z.running === true,
+      highWater: z.highWater === true,
+      runsToday: num(z.runsToday), runs24h: num(z.runs24h),
+      lastRunText: (typeof lastRun === 'string' && lastRun)
+        ? fmtDayTime(lastRun) + (dur != null ? ' \u00b7 ' + fmtDur(dur * 1000)
+                                 : (z.running === true ? ' \u00b7 RUNNING' : ''))
+        : '\u2013' };
+  };
+  return { demo: !s.bilge, zones: [
+    zone('ENGINE ROOM', src.engineRoom),
+    zone('FORWARD', src.forward)] };
+}
 /* ---------- shore power model (PZEM legs; demo until they publish) ---------- */
 const DEMO_POWER = {
   l1: { volts: 119.8, amps: 6.4, watts: 742, hz: 60.0, pf: 0.97, kwh: 12.4 },
@@ -1002,17 +1038,19 @@ const ALERT_FIELDS = [
   ['humidityHighPct', 'HUMIDITY HIGH (%)'],
   ['coolantHighF', 'COOLANT HIGH (\u00b0F)'],
   ['oilLowPsi', 'OIL PRESSURE LOW (PSI)'],
+  ['bilgeCyclePerHour', 'BILGE PUMP CYCLES PER HOUR (MAX)'],
 ];
 const ALERT_UNITS = { socLowPct: '%', voltsLow: ' V', voltsHigh: ' V',
   blackHighPct: '%', freshLowPct: '%', fuelLowPct: '%',
   roomTempHighF: ' \u00b0F', humidityHighPct: '%', coolantHighF: ' \u00b0F',
-  oilLowPsi: ' psi' };
+  oilLowPsi: ' psi', bilgeCycle: ' runs/hr' };
 const ALERT_LOW_KEYS = new Set(['socLowPct', 'voltsLow', 'freshLowPct', 'fuelLowPct', 'oilLowPsi']);
 function fmtNum(v){
   return typeof v === 'number' ? String(Math.round(v * 100) / 100) : '\u2013';
 }
 function alertText(a){
   const base = String(a.key || '').split(':')[0];
+  if (base === 'bilgeHighWater') return a.label + ' HIGH WATER';
   const unit = ALERT_UNITS[base] || '';
   const verb = ALERT_LOW_KEYS.has(base) ? 'below' : 'above';
   return a.label + ' ' + fmtNum(a.value) + unit + ' ' + verb + ' ' +
@@ -1181,6 +1219,32 @@ function renderEngines(s){
     : engHtml.join('');
   jobs.forEach(j => drawGauge($(j[0]), j[1], j[2], j[3], j[4], j[5]));
 }
+function renderBilge(s){
+  const body = $('bilgeBody');
+  if (!body) return; // section missing: skip, never throw mid-render
+  const m = bilgeModel(s);
+  const badge = $('bilgeBadge');
+  if (badge) badge.style.display = m.demo ? '' : 'none';
+  regDemo('bilge', $('bilgeCard'), m.demo);
+  body.innerHTML = m.zones.map(z => {
+    if (z.missing)
+      return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${z.name}</span>${NOTINST}</div></div>`;
+    const stats = [
+      ['PUMP', z.running ? 'RUNNING' : 'IDLE'],
+      ['RUNS TODAY', z.runsToday == null ? '\u2013' : String(z.runsToday)],
+      ['LAST 24 H', z.runs24h == null ? '\u2013' : String(z.runs24h)],
+      ['LAST RUN', z.lastRunText],
+      ['HIGH WATER', z.highWater ? 'TRIPPED' : 'OK'],
+    ];
+    return `<div class="eng-group"><div class="eng-head"><span class="eng-name">${z.name}</span>` +
+      (z.highWater ? '<span style="color:#ff6b5e; font-weight:700">HIGH WATER</span>' : '') +
+      `</div><div class="eng-stats">` + stats.map(([lab, v]) =>
+        `<div class="eng-stat"><div class="lab">${lab}</div>` +
+        `<div class="v"${lab === 'HIGH WATER' && z.highWater ? ' style="color:#ff6b5e"' : ''}>${v}</div></div>`).join('') +
+      `</div></div>`;
+  }).join('');
+}
+
 /* ---------- shore power card (PZEM legs) ---------- */
 function renderPi(s){ $('piLine').innerHTML = piLineHtml(s); }
 function renderPower(s){
@@ -1568,6 +1632,7 @@ async function load(){
     renderPower(s);
     renderTempHist(s);
     renderEngines(s);
+    renderBilge(s);
     renderTide(s);
     renderWeather(s);
     // Hide-location links: the payload already carries no AIS
