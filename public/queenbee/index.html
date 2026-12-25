@@ -179,7 +179,7 @@
   @media (max-width:560px){
     body{padding:10px;}
     .grid{grid-template-columns:1fr 1fr;}
-    .grid2{grid-template-columns:1fr;}
+    .grid2{grid-template-columns:1fr 1fr;}
     .temps{grid-template-columns:1fr;}
     .big{font-size:32px;}
     .strip .cell{min-width:30%;}
@@ -355,7 +355,7 @@
   </div>
 
   <div class="grid" style="margin-top:12px">
-    <div class="card">
+    <div class="card wide">
       <h3>BATTERY DETAIL<span class="fresh" id="freshBatt"></span></h3>
       <div class="sub" style="font-size:13.5px">
         <b>IP22 CHARGER</b> <span id="chargerVal">&ndash;</span><br>
@@ -364,6 +364,23 @@
         <b>TIME TO DISCHARGE</b> <span id="ttdVal">&ndash;</span>
       </div>
     </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>BATTERY HISTORY</h3>
+      <div class="ais-range" id="histRange">
+        <button type="button" data-hist="24h" class="on">24H</button>
+        <button type="button" data-hist="7d">7D</button>
+      </div>
+      <svg id="histChart" width="100%" height="150" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
+      <div class="hist-axis"><span id="histT0"></span><span id="histT1"></span><span id="histT2"></span></div>
+      <div class="foot-note" id="histLegend"><span style="color:var(--cyan)">&#9644; VOLTAGE (10&ndash;15 V)</span> &middot; <span style="color:var(--green)">&#9644; CURRENT (&plusmn;30 A)</span></div>
+      <div class="ev-empty" id="histEmpty" style="display:none">No history yet</div>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:12px">
     <div class="card" id="sec-tanks">
       <h3 style="margin:0">TANK LEVELS<span class="badge-demo" id="tanksBadge">DEMO DATA</span></h3>
       <div id="tanksBody"></div>
@@ -413,20 +430,6 @@
       <div class="hist-axis"><span id="tempT0"></span><span id="tempT1"></span><span id="tempT2"></span></div>
       <div class="foot-note"><span style="color:var(--cyan)">&#9644; SALON</span> &middot; <span style="color:var(--green)">&#9644; STATEROOM</span> &middot; <span style="color:var(--gold)">&#9644; ENGINE ROOM</span> &middot; <span style="color:var(--amber)">&#9644;&#9644; HUMIDITY (30&ndash;70 %)</span></div>
       <div class="ev-empty" id="tempEmpty" style="display:none">No cabin history yet</div>
-    </div>
-  </div>
-
-  <div class="grid" style="margin-top:12px">
-    <div class="card wide">
-      <h3>BATTERY HISTORY</h3>
-      <div class="ais-range" id="histRange">
-        <button type="button" data-hist="24h" class="on">24H</button>
-        <button type="button" data-hist="7d">7D</button>
-      </div>
-      <svg id="histChart" width="100%" height="150" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
-      <div class="hist-axis"><span id="histT0"></span><span id="histT1"></span><span id="histT2"></span></div>
-      <div class="foot-note" id="histLegend"><span style="color:var(--cyan)">&#9644; VOLTAGE (10&ndash;15 V)</span> &middot; <span style="color:var(--green)">&#9644; CURRENT (&plusmn;30 A)</span></div>
-      <div class="ev-empty" id="histEmpty" style="display:none">No history yet</div>
     </div>
   </div>
 
