@@ -489,6 +489,7 @@
     <span style="font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700">SHARE</span>
     <input id="shareName" type="text" placeholder="NAME" maxlength="40" autocomplete="off">
     <label class="share-chk"><input type="checkbox" id="shareHideLoc"> HIDE LOCATION</label>
+    <label class="share-chk"><input type="checkbox" id="shareNoExpiry"> NO EXPIRY</label>
     <button class="ctl-btn" id="shareCreateBtn" type="button">CREATE</button>
     <span class="share-info" id="shareInfo"></span>
   </div>
@@ -1854,7 +1855,8 @@ function renderAis(s){
 }
 
 /* ================= load + refresh ================= */
-/* ---------- share links: named, individually revocable, 2 h each.
+/* ---------- share links: named, individually revocable, 2 h each
+   (or no expiry when NO EXPIRY is checked, for demo links).
    Compact controls only (Mark, Dec 23, 2026): name, expiry,
    hide-location state, SHOW / COPY / REVOKE per link. ---------- */
 let shareLinks = [];
@@ -1868,9 +1870,11 @@ function renderShare(){
     const mins = Math.max(0, Math.round((exp - now) / 60000));
     const clock = exp.toLocaleTimeString('en-US',
       { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+    const expLabel = l.permanent ? 'NO EXPIRY'
+      : (mins + ' MIN &middot; ' + clock + ' ET');
     return '<div class="share-row" data-id="' + escText(l.id) + '">' +
       '<span class="nm">' + escText(l.name || 'Link') + '</span>' +
-      '<span class="exp">' + mins + ' MIN &middot; ' + clock + ' ET</span>' +
+      '<span class="exp">' + expLabel + '</span>' +
       (l.hideLocation ? '<span class="exp">NO LOCATION</span>' : '') +
       '<button class="ctl-btn" type="button" data-act="show">SHOW</button>' +
       '<button class="ctl-btn" type="button" data-act="copy">COPY</button>' +
@@ -1902,7 +1906,8 @@ $('shareCreateBtn').addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: $('shareName').value.trim(),
-        hideLocation: $('shareHideLoc').checked }),
+        hideLocation: $('shareHideLoc').checked,
+        noExpiry: $('shareNoExpiry').checked }),
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
@@ -1913,13 +1918,14 @@ $('shareCreateBtn').addEventListener('click', async () => {
     if (data && data.id && data.url){
       shareLinks = shareLinks.filter(l => l.id !== data.id);
       shareLinks.push({ id: data.id, name: data.name,
-        hideLocation: !!data.hideLocation,
+        hideLocation: !!data.hideLocation, permanent: !!data.permanent,
         url: data.url, expiresAt: data.expiresAt });
       renderShare();
     }
     info.textContent = '';
     $('shareName').value = '';
     $('shareHideLoc').checked = false;
+    $('shareNoExpiry').checked = false;
     await loadShare();
   } catch (e) { info.textContent = 'Failed: ' + e.message; }
 });

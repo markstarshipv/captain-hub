@@ -712,7 +712,8 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   // ---- share links -------------------------------------------------
   // Read-only viewer links so Mark can show the boat to a friend.
   // Multiple links can be live at once; each is named, expires 2 h
-  // after creation, and is independently revocable. Links persist in
+  // after creation (or never, when minted with noExpiry for a demo),
+  // and is independently revocable. Links persist in
   // the hub store (Postgres queenbee_shares, or the sidecar file in
   // local mode) so they survive hub restarts and deploys; only the
   // 2-hour expiry or an explicit revoke ends one. Expired links are
@@ -724,6 +725,11 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   // reduced to a general area label.
   let shareSeq = 0;
   const SHARE_TTL_MS = 2 * 60 * 60 * 1000;
+  // No-expiry (demo) links store this far-future sentinel as their
+  // expiresAt; anything at or beyond SHARE_PERMANENT_AFTER counts as
+  // permanent in listings. Revoking is the only way a demo link ends.
+  const SHARE_PERMANENT_MS = Date.UTC(9999, 0, 1);
+  const SHARE_PERMANENT_AFTER = Date.UTC(9000, 0, 1);
   const SHARE_AREA_LABEL = 'Palmetto Bay Marina, Hilton Head Island';
   const shareStore = {
     // Returns every unexpired link as { token, id, name,
@@ -795,6 +801,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     const links = await shareStore.list();
     return links.map(l => ({
       id: l.id, name: l.name, hideLocation: l.hideLocation,
+      permanent: l.expiresAt >= SHARE_PERMANENT_AFTER,
       url: '/queenbee/view?t=' + l.token,
       expiresAt: new Date(l.expiresAt).toISOString() }));
   }
@@ -990,12 +997,13 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
       const name = (typeof body.name === 'string' && body.name.trim())
         ? body.name.trim().slice(0, 40) : 'Link';
       const token = crypto.randomBytes(32).toString('base64url');
+      const permanent = !!body.noExpiry;
       const link = { id: 's' + (++shareSeq) + '-' + crypto.randomBytes(3).toString('hex'),
         name, hideLocation: !!body.hideLocation,
-        expiresAt: now() + SHARE_TTL_MS };
+        expiresAt: permanent ? SHARE_PERMANENT_MS : now() + SHARE_TTL_MS };
       await shareStore.put(token, link);
       res.json({ ok: true, id: link.id, name: link.name,
-        hideLocation: link.hideLocation,
+        hideLocation: link.hideLocation, permanent,
         url: '/queenbee/view?t=' + token,
         expiresAt: new Date(link.expiresAt).toISOString() });
     } catch (e) { res.status(500).json({ error: e.message }); }
