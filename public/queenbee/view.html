@@ -352,7 +352,7 @@
       <div class="sub">BELOW THE SOUNDER</div>
     </div>
     <div class="card wide">
-      <h3 style="margin:0">AIS TARGETS<span class="fresh" id="freshAis"></span></h3>
+      <h3 style="margin:0">AIS TARGETS<span class="badge-demo" id="aisBadge" style="display:none">DEMO DATA</span><span class="fresh" id="freshAis"></span></h3>
       <div class="ais-range" id="aisRange">
         <span class="ais-range-label">RANGE NM</span>
         <button type="button" data-range="0">AUTO</button>
@@ -1547,6 +1547,8 @@ function aisDetailHtml(t, rb, gps){
 }
 function renderAis(s){
   aisLastState = s;
+  const aisBadge = $('aisBadge');
+  if (aisBadge) aisBadge.style.display = (s.ais && s.ais.demo) ? '' : 'none';
   const emptyEl = $('aisEmpty');
   const table = $('aisTable');
   const body = $('aisBody');
@@ -1561,6 +1563,8 @@ function renderAis(s){
       let rb = null;
       if (havePos && typeof t.lat === 'number' && typeof t.lon === 'number')
         rb = rangeBearing(g.lat, g.lon, t.lat, t.lon);
+      else if (typeof t.rangeNm === 'number' && typeof t.brgDeg === 'number')
+        rb = { nm: t.rangeNm, brg: t.brgDeg }; // demo targets: precomputed, no coordinates
       return { t, rb };
     })
     .sort((x, y) => (x.rb ? x.rb.nm : Infinity) - (y.rb ? y.rb.nm : Infinity));
@@ -1635,11 +1639,13 @@ async function load(){
     renderBilge(s);
     renderTide(s);
     renderWeather(s);
-    // Hide-location links: the payload already carries no AIS
-    // section (stripped server-side); hide the card as well.
+    // Hide-location links: the payload carries no real AIS section
+    // (stripped server-side); hide the card as well. Demo links are
+    // the exception: their fabricated AIS section renders, badged.
+    const demoAis = !!(s.ais && s.ais.demo);
     const navSec = $('sec-nav');
-    if (navSec) navSec.style.display = data.hideLocation ? 'none' : '';
-    if (!data.hideLocation) renderAis(s);
+    if (navSec) navSec.style.display = (data.hideLocation && !demoAis) ? 'none' : '';
+    if (!data.hideLocation || demoAis) renderAis(s);
   } catch (e) {
     $('updatedLine').textContent = 'Could not load the latest update. Retrying\u2026';
   }

@@ -721,8 +721,10 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   // /view and /api/view.json; it is not the Pi push token and no
   // command or settings endpoint accepts it. A link minted with
   // hideLocation gets a payload sanitized HERE, server-side: no
-  // precise GPS, no AIS section, no anchor track; the position is
-  // reduced to a general area label.
+  // precise GPS, no anchor track; the position is reduced to a
+  // general area label. Ordinary hide-location links lose the AIS
+  // section entirely; permanent demo links get a fabricated,
+  // coordinate-free AIS section instead (demoAisSection below).
   let shareSeq = 0;
   const SHARE_TTL_MS = 2 * 60 * 60 * 1000;
   // No-expiry (demo) links store this far-future sentinel as their
@@ -808,12 +810,36 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   async function shareActive() { // kept for the module's _share export
     return (await shareStore.list()).length > 0;
   }
+  // Fabricated AIS section for permanent demo links (Mark, Dec 25,
+  // 2026): plausible traffic around the marina so the demo page looks
+  // alive, with NO coordinates anywhere. Each target carries a
+  // precomputed range/bearing from the general area; the viewer plots
+  // and tables those, badged DEMO DATA like every other demo section.
+  // MMSIs use the unassigned 999 MID block so no real vessel matches.
+  const DEMO_AIS_TARGETS = [
+    { mmsi: 999100201, name: 'FV Miss Emily', shipType: 'Fishing',
+      rangeNm: 0.07, brgDeg: 140, sogKn: 0.0, cogDeg: 85, ageSec: 42 },
+    { mmsi: 999100202, name: 'SV Wanderer', shipType: 'Sailing',
+      rangeNm: 0.42, brgDeg: 65, sogKn: 4.6, cogDeg: 210, ageSec: 74 },
+    { mmsi: 999100203, name: 'MY Lowcountry', shipType: 'Pleasure Craft',
+      rangeNm: 0.95, brgDeg: 250, sogKn: 7.8, cogDeg: 130, ageSec: 121 },
+    { mmsi: 999100204, name: 'FV Carolina Girl', shipType: 'Fishing',
+      rangeNm: 1.7, brgDeg: 305, sogKn: 6.1, cogDeg: 95, ageSec: 58 },
+    { mmsi: 999100205, name: 'Palmetto Tug', shipType: 'Tug',
+      rangeNm: 3.3, brgDeg: 180, sogKn: 5.0, cogDeg: 15, ageSec: 166 },
+  ];
+  function demoAisSection() {
+    return { demo: true, updatedAt: new Date().toISOString(),
+      targets: DEMO_AIS_TARGETS.map(t => ({ ...t })) };
+  }
   // Strip precise location from a snapshot for a hide-location link.
-  function sanitizeSnapshot(snap) {
+  // Permanent (demo) links get the fabricated AIS section instead of
+  // no AIS at all; ordinary hide-location links still lose AIS whole.
+  function sanitizeSnapshot(snap, fakeAis) {
     if (!snap || typeof snap !== 'object') return snap;
     const s = JSON.parse(JSON.stringify(snap));
     s.gps = { areaLabel: SHARE_AREA_LABEL };
-    delete s.ais;
+    if (fakeAis) s.ais = demoAisSection(); else delete s.ais;
     if (s.anchor && typeof s.anchor === 'object') {
       s.anchor = { armed: !!s.anchor.armed, alarm: !!s.anchor.alarm,
         radiusFt: typeof s.anchor.radiusFt === 'number' ? s.anchor.radiusFt : null };
@@ -840,7 +866,9 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
       if (!link) return res.status(403).json({ error: 'Forbidden' });
       const row = await latest();
       if (!row) return res.json({ receivedAt: null, ageSeconds: null, snapshot: null });
-      const snapshot = link.hideLocation ? sanitizeSnapshot(row.snapshot) : row.snapshot;
+      const snapshot = link.hideLocation
+        ? sanitizeSnapshot(row.snapshot, link.expiresAt >= SHARE_PERMANENT_AFTER)
+        : row.snapshot;
       res.json({ receivedAt: row.receivedAt,
         ageSeconds: Math.max(0, Math.round((Date.now() - new Date(row.receivedAt).getTime()) / 1000)),
         snapshot,
