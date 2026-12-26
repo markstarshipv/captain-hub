@@ -903,6 +903,16 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'patch_cameras.py'));
   });
 
+  // ---- Logo: public, no hub sign-in ----
+  // The share viewer page (token-only, above) displays the Queen Bee
+  // logo, but the static mount below sits behind the hub sign-in, so
+  // share viewers got a sign-in redirect and a broken image (Mark,
+  // Dec 25, 2026). The logo is a public brand image; this route
+  // serves exactly this one file and nothing else.
+  router.get('/logo.png', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'logo.png'));
+  });
+
   // ---- everything below needs the hub sign-in ----
   router.use(requireAuth);
 
