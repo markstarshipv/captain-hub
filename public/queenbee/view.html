@@ -287,6 +287,14 @@
   </div>
 
   <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3 style="margin:0">HOUSE LOAD</h3>
+      <div class="sub" style="font-size:13.5px"><span id="loadVal">&ndash;</span></div>
+      <div class="foot-note" id="epSummary"></div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
     <div class="card" id="sec-tanks">
       <h3 style="margin:0">TANK LEVELS<span class="badge-demo" id="tanksBadge">DEMO DATA</span></h3>
       <div id="tanksBody"></div>
@@ -650,6 +658,49 @@ function dischargeEstimate(soc, ampsAvg, capacityAh){
   if (typeof soc !== 'number' || typeof ampsAvg !== 'number') return null;
   if (ampsAvg >= -0.5) return null;
   return (soc / 100 * capacityAh) / (-ampsAvg);
+}
+
+/* ---------- discharge episodes from the battery history ----------
+   An episode is a run of consecutive history samples at or below
+   -1.0 A, the shore-power watch threshold. Durations add up the
+   real gaps between samples (the Pi samples history every 5 min),
+   capped per sample so a data gap cannot inflate an episode; they
+   are sample-based estimates, not to-the-minute timings. Only
+   episodes ending inside the last 24 hours are returned. */
+const DISCHARGE_THRESHOLD_A = -1.0;
+function dischargeEpisodes(hist, nowMs){
+  const pts = (Array.isArray(hist) ? hist : [])
+    .filter(p => p && typeof p.amps === 'number' && !isNaN(Date.parse(p.t)))
+    .map(p => ({ ms: Date.parse(p.t), amps: p.amps,
+      soc: typeof p.soc === 'number' ? p.soc : null }))
+    .sort((a, b) => a.ms - b.ms);
+  const out = [];
+  if (!pts.length) return out;
+  const gaps = [];
+  for (let i = 1; i < pts.length; i++) gaps.push(pts[i].ms - pts[i - 1].ms);
+  gaps.sort((a, b) => a - b);
+  const medGap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
+  const from = nowMs - 24 * 3600 * 1000;
+  let run = null;
+  const flush = () => { if (run){ out.push(run); run = null; } };
+  pts.forEach((p, i) => {
+    if (p.amps <= DISCHARGE_THRESHOLD_A){
+      if (!run) run = { startMs: p.ms, endMs: p.ms, minutes: 0,
+        minAmps: p.amps, minSoc: p.soc };
+      run.endMs = p.ms;
+      const gap = (i + 1 < pts.length) ? pts[i + 1].ms - p.ms : medGap;
+      run.minutes += Math.min(Math.max(gap, 0), 30 * 60000) / 60000;
+      if (p.amps < run.minAmps) run.minAmps = p.amps;
+      if (p.soc != null && (run.minSoc == null || p.soc < run.minSoc)) run.minSoc = p.soc;
+    } else flush();
+  });
+  flush();
+  return out.filter(e => e.endMs >= from);
+}
+function episodeSummary(eps){
+  let total = 0, longest = 0;
+  eps.forEach(e => { total += e.minutes; longest = Math.max(longest, e.minutes); });
+  return { count: eps.length, totalMin: Math.round(total), longestMin: Math.round(longest) };
 }
 
 /* ---------- anchor plot model: track against the anchor circle ---------- */
@@ -1142,6 +1193,48 @@ function renderGauges(s){
   $('ampsState').style.color = b.amps > 0.3 ? '#3ddc84' : '#7fa3b5';
 }
 
+/* ---------- active house load ----------
+   Everything the charger puts out either runs the house or lands
+   in the battery, so the house load is the charger output minus
+   the shunt current (the shunt reads negative while the battery
+   discharges): a 2.8 A charger with the shunt at -1.1 A means a
+   3.9 A house load. The charger figure follows the Monitor page's
+   merged IP22 sources: the Bluetooth readout while fresh, else the
+   Cerbo-reported charger current; with no charger feed at all, a
+   discharging shunt alone gives the load. Watts use the house
+   bank voltage. */
+function houseLoadModel(s){
+  const b = s.battery || {};
+  const ip = s.ip22 || {};
+  let charger = null;
+  if (typeof ip.amps === 'number' && typeof ip.ageSec === 'number' && ip.ageSec < 60)
+    charger = ip.amps;
+  else if (typeof b.chargerAmps === 'number')
+    charger = b.chargerAmps;
+  let load = null;
+  if (charger != null && typeof b.amps === 'number')
+    load = charger - b.amps;
+  else if (typeof b.amps === 'number' && b.amps < 0)
+    load = -b.amps;
+  if (load == null) return { online: false };
+  return { online: true, amps: load,
+    watts: typeof b.volts === 'number' ? load * b.volts : null };
+}
+function renderHouseLoad(s){
+  const lm = houseLoadModel(s);
+  $('loadVal').innerHTML = lm.online
+    ? lm.amps.toFixed(1) + ' A' + (lm.watts != null ? ' · ' + Math.round(lm.watts) + ' W' : '')
+    : OFFLINE;
+  const el = $('epSummary');
+  if (!el) return;
+  const eps = dischargeEpisodes(s.history, Date.now());
+  if (!eps.length){ el.textContent = 'DISCHARGE · LAST 24 H: NONE'; return; }
+  const sum = episodeSummary(eps);
+  el.textContent = 'DISCHARGE · LAST 24 H: ' + sum.count +
+    (sum.count === 1 ? ' EPISODE' : ' EPISODES') + ' · ' + sum.totalMin +
+    ' MIN TOTAL · LONGEST ' + sum.longestMin + ' MIN';
+}
+
 function fmtTtg(sec){
   if (sec >= 3600) return (sec / 3600).toFixed(1) + ' HRS';
   return Math.max(1, Math.round(sec / 60)) + ' MIN';
@@ -1150,11 +1243,14 @@ function fmtTtg(sec){
 function ttdInfo(s){
   const b = s.battery || {};
   // The battery monitor's own time-to-go wins when it publishes a
-  // sane figure (Victron reports seconds; while charging it reports
-  // a sentinel or nothing, both rejected by the window). A computed
-  // figure is never labelled NOT INSTALLED: no source, plain dash.
+  // real figure. Victron's 864000 s (240 h) is its ceiling sentinel
+  // for "not applicable", not a reading, so only values below it
+  // count; while charging it reports the sentinel or nothing. The
+  // computed estimate needs the bank capacity, which the snapshot
+  // carries only when set in the Pi config; without it there is no
+  // source and the field stays a plain dash.
   if (typeof b.timeToGoSec === 'number' && b.timeToGoSec > 0
-      && b.timeToGoSec <= 48 * 3600)
+      && b.timeToGoSec < 864000)
     return fmtTtg(b.timeToGoSec);
   const est = dischargeEstimate(b.soc, avgAmpsRecent(s.history, Date.now(), 30), s.houseCapacityAh);
   if (est != null) return '≈ ' + est.toFixed(1) + ' HRS <span class="off">EST.</span>';
@@ -1632,6 +1728,7 @@ async function load(){
     banner.classList.toggle('show', stale);
     renderStrip(s, stale);
     renderGauges(s);
+    renderHouseLoad(s);
     renderTanks(s);
     renderPower(s);
     renderTempHist(s);

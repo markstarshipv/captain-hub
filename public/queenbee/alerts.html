@@ -300,6 +300,14 @@
     </div>
   </div>
 
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>DISCHARGE EPISODES &middot; LAST 24 H</h3>
+      <div id="episodesBody"></div>
+      <div class="foot-note">HOUSE BATTERY AT OR BELOW &minus;1.0 A IN THE BATTERY HISTORY &middot; DURATIONS FROM THE 5-MINUTE SAMPLES</div>
+    </div>
+  </div>
+
 
 </div>
 
@@ -547,6 +555,49 @@ function dischargeEstimate(soc, ampsAvg, capacityAh){
   if (typeof soc !== 'number' || typeof ampsAvg !== 'number') return null;
   if (ampsAvg >= -0.5) return null;
   return (soc / 100 * capacityAh) / (-ampsAvg);
+}
+
+/* ---------- discharge episodes from the battery history ----------
+   An episode is a run of consecutive history samples at or below
+   -1.0 A, the shore-power watch threshold. Durations add up the
+   real gaps between samples (the Pi samples history every 5 min),
+   capped per sample so a data gap cannot inflate an episode; they
+   are sample-based estimates, not to-the-minute timings. Only
+   episodes ending inside the last 24 hours are returned. */
+const DISCHARGE_THRESHOLD_A = -1.0;
+function dischargeEpisodes(hist, nowMs){
+  const pts = (Array.isArray(hist) ? hist : [])
+    .filter(p => p && typeof p.amps === 'number' && !isNaN(Date.parse(p.t)))
+    .map(p => ({ ms: Date.parse(p.t), amps: p.amps,
+      soc: typeof p.soc === 'number' ? p.soc : null }))
+    .sort((a, b) => a.ms - b.ms);
+  const out = [];
+  if (!pts.length) return out;
+  const gaps = [];
+  for (let i = 1; i < pts.length; i++) gaps.push(pts[i].ms - pts[i - 1].ms);
+  gaps.sort((a, b) => a - b);
+  const medGap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
+  const from = nowMs - 24 * 3600 * 1000;
+  let run = null;
+  const flush = () => { if (run){ out.push(run); run = null; } };
+  pts.forEach((p, i) => {
+    if (p.amps <= DISCHARGE_THRESHOLD_A){
+      if (!run) run = { startMs: p.ms, endMs: p.ms, minutes: 0,
+        minAmps: p.amps, minSoc: p.soc };
+      run.endMs = p.ms;
+      const gap = (i + 1 < pts.length) ? pts[i + 1].ms - p.ms : medGap;
+      run.minutes += Math.min(Math.max(gap, 0), 30 * 60000) / 60000;
+      if (p.amps < run.minAmps) run.minAmps = p.amps;
+      if (p.soc != null && (run.minSoc == null || p.soc < run.minSoc)) run.minSoc = p.soc;
+    } else flush();
+  });
+  flush();
+  return out.filter(e => e.endMs >= from);
+}
+function episodeSummary(eps){
+  let total = 0, longest = 0;
+  eps.forEach(e => { total += e.minutes; longest = Math.max(longest, e.minutes); });
+  return { count: eps.length, totalMin: Math.round(total), longestMin: Math.round(longest) };
 }
 
 /* ---------- anchor plot model: track against the anchor circle ---------- */
@@ -855,6 +906,27 @@ function renderEvents(s){
     : '<div class="ev-empty">No events recorded yet.</div>';
 }
 
+function renderEpisodes(s){
+  const el = $('episodesBody');
+  if (!el) return;
+  const eps = dischargeEpisodes(s.history, Date.now()).slice().reverse();
+  if (!eps.length){
+    el.innerHTML = '<div class="ev-empty">No discharge episodes in the last 24 hours.</div>';
+    return;
+  }
+  const startTxt = ms => new Date(ms).toLocaleString('en-US',
+    { timeZone: 'America/New_York', month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit' });
+  el.innerHTML = '<table class="ais-table"><thead><tr><th>START (ET)</th>' +
+    '<th class="num">DURATION</th><th class="num">MIN AMPS</th>' +
+    '<th class="num">MIN SOC</th></tr></thead><tbody>' +
+    eps.map(e => '<tr><td>' + escText(startTxt(e.startMs)) + '</td>' +
+      '<td class="num">' + Math.round(e.minutes) + ' MIN</td>' +
+      '<td class="num">' + e.minAmps.toFixed(1) + ' A</td>' +
+      '<td class="num">' + (e.minSoc == null ? '–' : Math.round(e.minSoc) + ' %') + '</td></tr>').join('') +
+    '</tbody></table>';
+}
+
 
 /* ---------- active alerts card ---------- */
 function renderAlertsList(s){
@@ -1141,6 +1213,7 @@ async function load(){
     renderMoved(s, data);
     renderAnchor(s, data);
     renderEvents(s);
+    renderEpisodes(s);
     renderAlertSettings(s, data);
   } catch (e) {
     $('updatedLine').textContent = 'Could not load the latest update. Retrying\u2026';
