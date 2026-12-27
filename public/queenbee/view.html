@@ -284,6 +284,12 @@
       <div class="gauge-val" id="ampsVal">&ndash;</div>
       <div class="gauge-lab" id="ampsState">&nbsp;</div>
     </div>
+    <div class="card">
+      <h3>HOUSE LOAD</h3>
+      <svg class="gauge gauge-sm" id="gaugeLoad" viewBox="0 0 170 118"></svg>
+      <div class="gauge-val" id="loadGaugeVal">&ndash;</div>
+      <div class="gauge-lab" id="loadGaugeLab">&nbsp;</div>
+    </div>
   </div>
 
   <div class="grid" style="margin-top:12px">
@@ -453,6 +459,10 @@ function voltsColor(v){
 function ampsColor(a){
   if (typeof a !== 'number') return '#7fa3b5';
   return a > 0.3 ? '#3ddc84' : '#38c6da';
+}
+function loadColor(a){
+  if (typeof a !== 'number') return '#7fa3b5';
+  return '#38c6da';
 }
 
 /* ---------- engine gauge specs (ranges + zone colors) ---------- */
@@ -1191,6 +1201,12 @@ function renderGauges(s){
   $('ampsState').textContent = typeof b.amps === 'number'
     ? (b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'DISCHARGING' : 'FLOAT')) : '';
   $('ampsState').style.color = b.amps > 0.3 ? '#3ddc84' : '#7fa3b5';
+  const lm = houseLoadModel(s);
+  drawGauge($('gaugeLoad'), lm.online ? lm.amps : null, 0, 20, loadColor(lm.online ? lm.amps : null));
+  const lEl = $('loadGaugeVal');
+  lEl.textContent = lm.online ? lm.amps.toFixed(1) + ' A' : '–';
+  lEl.style.color = loadColor(lm.online ? lm.amps : null);
+  $('loadGaugeLab').textContent = lm.online && lm.watts != null ? Math.round(lm.watts) + ' W' : '';
 }
 
 /* ---------- active house load ----------
