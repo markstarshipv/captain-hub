@@ -913,6 +913,25 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'logo.png'));
   });
 
+  // ---- Queen Bee 2 story page: public, no hub sign-in ----
+  // Mark's article "Queen Bee 2: Giving a Classic Boat a Digital
+  // Nervous System" (December 2026), published at /queenbee/story so
+  // he can share it with the boating community without handing out a
+  // site password (his request, 2026-12-27). The page links onward to
+  // the token-only Demo Day viewer; it carries no live data, no
+  // position and no credentials of its own. These routes serve
+  // exactly the story page and its two diagram figures, nothing else;
+  // everything else under /queenbee still needs the hub sign-in below.
+  router.get('/story', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'story.html'));
+  });
+  router.get('/system-architecture.png', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'system-architecture.png'));
+  });
+  router.get('/defense-in-depth.png', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'defense-in-depth.png'));
+  });
+
   // ---- everything below needs the hub sign-in ----
   router.use(requireAuth);
 

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Queen Bee 2: Giving a Classic Boat a Digital Nervous System</title>
+<meta name="description" content="A practical, affordable approach to onboard monitoring, remote visibility and keeping the captain in the loop.">
+<style>
+  :root{
+    --bg:#081420; --panel:#0d2133; --panel2:#0a1a29; --border:#1c3d57;
+    --text:#e9f2f6; --muted:#7fa3b5; --cyan:#38c6da; --green:#3ddc84;
+    --amber:#f0a832; --red:#ff6b5e; --gold:#c9a86a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--bg); color:var(--text);
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh; padding:18px 16px 48px;}
+  .wrap{max-width:1060px; margin:0 auto;}
+  header{display:flex; align-items:center; gap:12px; padding:6px 2px 4px;}
+  .logo{height:56px; width:auto; display:block;}
+  .subtitle{font-size:10px; letter-spacing:2.5px; color:var(--muted); margin-top:5px; font-weight:700;}
+  .col{max-width:760px; margin:0 auto;}
+  h1{font-size:34px; line-height:1.22; font-weight:800; margin:30px 0 14px;}
+  .byline{font-style:italic; color:var(--muted); font-size:15.5px; margin-bottom:16px;}
+  .standfirst{font-style:italic; font-size:19.5px; line-height:1.6; color:var(--gold); margin-bottom:30px;}
+  h2{font-size:24.5px; line-height:1.3; font-weight:800; margin:46px 0 16px;
+    padding-top:26px; border-top:1px solid var(--border);}
+  h2:first-of-type{border-top:none; padding-top:0;}
+  p{font-size:17.5px; line-height:1.8; margin-bottom:20px;}
+  p strong, li strong{color:#fff;}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:15px;
+    background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:1px 6px;}
+  a{color:var(--cyan);}
+  ul{margin:0 0 20px 22px;}
+  li{font-size:17.5px; line-height:1.8; margin-bottom:12px;}
+  .demo{margin:34px 0; text-align:center; background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:14px; padding:26px 20px;}
+  .demo a.btn{display:inline-block; background:var(--green); color:#06281a; font-weight:800;
+    letter-spacing:1.5px; font-size:15.5px; text-decoration:none; border-radius:10px; padding:15px 30px;}
+  .demo a.btn:active{opacity:.85;}
+  .demo .note{font-size:13.5px; color:var(--muted); line-height:1.6; margin:16px auto 0; max-width:520px;}
+  figure{margin:36px 0;}
+  figure .frame{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:14px; padding:10px;}
+  figure img{display:block; width:100%; height:auto; border-radius:8px; background:#fff;}
+  figcaption{font-style:italic; color:var(--muted); font-size:14.5px; line-height:1.65;
+    margin-top:14px; max-width:760px;}
+  .projnote{margin-top:44px; background:var(--panel2); border:1px solid var(--border);
+    border-radius:14px; padding:20px 22px;}
+  .projnote p{font-style:italic; font-size:14.5px; line-height:1.7; color:var(--muted); margin:0;}
+  footer{margin-top:40px; text-align:center; font-size:10.5px; letter-spacing:2px;
+    color:var(--muted); font-weight:700;}
+  @media (max-width:640px){
+    h1{font-size:28px;}
+    h2{font-size:22px;}
+    p, li{font-size:16.5px;}
+    .standfirst{font-size:18px;}
+    .logo{height:44px;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/queenbee/logo.png" alt="Queen Bee">
+    <div>
+      <div style="font-size:19px; font-weight:800; letter-spacing:1px;">QUEEN BEE 2</div>
+      <div class="subtitle">VESSEL MONITORING SYSTEM</div>
+    </div>
+  </header>
+
+  <div class="col">
+    <h1>Queen Bee 2: Giving a Classic Boat a Digital Nervous System</h1>
+    <p class="byline">Mark Spurling | Bayliner 3888 | December 2026</p>
+    <p class="standfirst">A practical, affordable approach to onboard monitoring, remote visibility and keeping the captain in the loop.</p>
+
+    <div class="demo">
+      <a class="btn" href="https://captain.spurling.net/queenbee/view?t=-G6Yl7cNenRif3JNGyBhuqbWjjlqjS6-BExVIMPWIRs">SEE THE LIVE DEMO DASHBOARD</a>
+      <p class="note">The Demo Day view of the system described below: live battery, charger and instrument data, with the boat's position masked. No sign-in needed.</p>
+    </div>
+
+    <h2>Why I built it</h2>
+    <p>How many of us have arrived at the marina, looking forward to a beautiful day on the water, only to find dead batteries because a breaker tripped on the dock and nobody bothered to tell us? Or opened the cabin door and been greeted by that unmistakable musty smell because a clogged seawater strainer shut down the air conditioning while we were away?</p>
+    <p>I've experienced both. I've even had to replace a television after an air-conditioning failure allowed moisture and corrosion to take their toll. I've spent enough time away from Queen Bee 2, between work and medical treatments, to appreciate just how quickly a little problem can become an expensive one when no one is there to notice.</p>
+    <p>Queen Bee 2 is a Bayliner 3888. Like so many boats of her generation, she was built long before onboard Wi-Fi, AIS, NMEA networking, and remote monitoring became commonplace. She's a great boat. What she lacked was a way for all her equipment to communicate with me in one place.</p>
+    <p>I've captained a considerably newer, multimillion-dollar yacht with sophisticated electronics, and encountered much the same frustration. A holding tank has a gauge in one location. The generator has another somewhere else. The air conditioning has its own display. You can have a boat full of technology and still have to walk around looking for answers.</p>
+    <p>Apparently, nobody told the electronics manufacturers that working together was an option. So, armed with a Raspberry Pi, a few ESP32 boards, some software, and the stubbornness of a boat owner who refuses to leave well enough alone, I decided to see what I could build.</p>
+    <p>One principle I've carried from leadership into this project is simple: <strong>good decisions begin with good information, delivered while you still have time to act.</strong></p>
+
+    <h2>What Queen Bee 2 actually is</h2>
+    <p>I call it a vessel monitoring system rather than an automation controller. That distinction is fundamental to the design.</p>
+    <p>Queen Bee 2 collects information from existing equipment and newly installed sensors, identifies abnormal conditions, records history and presents the results in a browser-based dashboard. It does not automatically operate machinery, shut down an engine or generator, switch off a charger, or control a bilge pump. There is no additional hard-wired master alarm panel on Queen Bee 2. Standard equipment still performs its own functions independently.</p>
+    <p>The expression I like is: <em>I want the boat to tell me what's happening. I don't want the boat deciding what to do about it.</em></p>
+    <p>This is a supplemental awareness system, not a replacement for conventional alarms, engine protection, float switches, or a proper watch.</p>
+
+    <h2>Start with the equipment that's already aboard</h2>
+    <p>Instead of replacing perfectly good equipment just to get it onto the internet, I started by finding out what information it could already provide. The original navigation equipment has been expanded with connected chartplotters and a NMEA network. Quark-elec gateways bring navigation and AIS data onto the boat's network, while the Victron equipment provides electrical readings.</p>
+    <p>The Raspberry Pi 5 is the central collector. It reads information from several sources using the protocols each already supports. A few inexpensive microcontroller boards fill in gaps where older equipment has no digital interface.</p>
+    <p>The result is something I could build incrementally, rather than having to purchase an entirely new electronics package.</p>
+
+    <h2>What we're monitoring today</h2>
+    <p><strong>Electrical health.</strong> The Victron Cerbo GX MK2 provides house-bank state of charge, voltage and current from the SmartShunt, along with starter-battery voltage and available AC input information. The Blue Smart IP22 charger reports its own charging information over Bluetooth directly to the Pi, with the Cerbo's readings available as supporting data. Two PZEM-004T meters separately measure the two shore-power legs: voltage, current, watts, frequency and accumulated energy. I can distinguish a dock-power failure from a battery or charging issue and review usage over a day, week or month.</p>
+    <p><strong>Temperatures and cabin conditions.</strong> Two ESP32 nodes gather information from ten DS18B20 temperature probes covering the refrigerator, freezer, galley, both staterooms, engine room, battery locker, and the port, starboard and generator coolant hoses. A BME280 in the salon adds humidity and barometric pressure. Hose temperature is an indication of thermal conditions, not a substitute for the engine's actual coolant-temperature sender. Temperature and humidity give me a much better chance of discovering a refrigeration or air-conditioning problem before the food spoils or the cabin begins to smell like a science experiment.</p>
+    <p><strong>Bilge activity.</strong> Two ESP32 bilge nodes monitor the forward and engine-room bilges. Each has an independent high-water float positioned above the pump's normal operating float. The system records pump cycles, run time and frequency, in addition to the high-water event. A pump that is running more often than usual deserves attention even if it is doing its job. The monitoring nodes do not switch the pumps on or off; the original float-switch circuits still run independently.</p>
+    <p><strong>Navigation, anchoring and vessel movement.</strong> The Quark-elec A032 brings NMEA navigation messages onto the network, including GPS, heading, speed and available depth information. The A051T AIS transponder and A031 multiplexer supply AIS traffic. The anchor watch uses the boat's dedicated GPS rather than the location of my phone, and the separate dock-movement watch can flag movement beyond the configured perimeter (300 feet in my current setup). The actual armed state is determined by the Pi, not simply by a button turning green on the screen. Depth is available when its source is powered; otherwise the dashboard reports it offline.</p>
+    <p><strong>Weather and tides.</strong> NOAA tide predictions are cached aboard the Pi, and weather is obtained through the shore-side hub when needed, with a direct-fetch fallback. These are useful planning references, not observations of the actual water level beneath the boat. If the internet drops, the last available information can remain visible, but it is not magically refreshed.</p>
+
+    <h2>One computer, two dashboards</h2>
+    <p>The Pi runs the custom Python software that makes the different systems work together. The collector, <code>collect.py</code>, reads the available sources and assembles a common state snapshot. The local web service, <code>web.py</code>, presents it on the boat's own network. The companion <code>push.py</code> process sends a snapshot to my shore-side hub at <a href="https://captain.spurling.net/queenbee">captain.spurling.net/queenbee</a> every three minutes while connected. It also receives weather and supported monitoring-setting requests from the hub.</p>
+    <p>I have two ways of viewing the same system:</p>
+    <ul>
+      <li><strong>Onboard:</strong> The dashboard is served directly by the Raspberry Pi over the boat's network. I can view it from the helm, iPad, phone or one of the dedicated seven-inch displays. The monitoring of local equipment continues even without internet.</li>
+      <li><strong>Remote:</strong> The sign-in-protected website mirrors snapshots from the Pi. I can check Queen Bee from home, work, or wherever I happen to have an internet connection. It normally reflects data from the preceding three-minute interval rather than a real-time stream. If communication stops, the last-update timestamp gets older instead of suggesting the boat is still reporting normally.</li>
+    </ul>
+    <p>The dashboard includes battery history sampled at five-minute intervals, discharge episodes, energy totals, configurable limits and a timestamped event log. There is also a system page for checking the health of the Pi itself. I wanted to know what led to a problem, not just what the numbers happened to say when I finally looked at them.</p>
+    <p>I use named, revocable read-only links for sharing. A demonstration view masks the boat's position and substitutes illustrative AIS targets while preserving explicitly identified live information. My private operational view remains separate. Tailscale provides a restricted route for maintenance and updates without publicly exposing the onboard computer.</p>
+  </div>
+
+  <figure>
+    <div class="frame"><img src="/queenbee/system-architecture.png" alt="Queen Bee 2 system architecture diagram"></div>
+    <figcaption>Figure 1. Queen Bee 2 system architecture. The accompanying diagram follows the information from the boat's existing instruments and new sensor nodes, across the onboard network, into the Raspberry Pi and out to the local screens and remote hub. It distinguishes working equipment from development features. The boat creates and retains its own data; the shore-side website receives a copy.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2>Defense in depth: who is watching the watcher?</h2>
+    <p>In leadership, I've always believed that accountability shouldn't disappear just because you delegate a responsibility. The same applies to a computer aboard a boat. If I've entrusted a Pi to watch the boat, I'd also like to know whether the Pi is still doing its job.</p>
+    <p>There are three separate levels of awareness in my design.</p>
+    <p><strong>Layer 1: The boat's own equipment.</strong> If the Pi fails, the IP22 continues charging according to its independent settings, the original bilge pumps continue responding to their own floats, and the Cerbo continues collecting and reporting its local readings. The existing equipment does not depend on the Pi to operate. However, Queen Bee does not have a separate hard-wired master alarm panel. The independent equipment functions are the first layer; they are not a comprehensive standalone alarm system.</p>
+    <p><strong>Layer 2: The Pi watches the boat.</strong> The Pi gathers the readings, applies configured monitoring limits, records events, evaluates anchor and dock movement, tracks pump activity and serves the onboard dashboard. It keeps working locally without the marina's internet connection, provided it still has power and its local sources are available.</p>
+    <p><strong>Layer 3: The hub watches the Pi.</strong> The remote hub receives the snapshots together with information about the Pi's processor load, temperature, disk space and services. When a snapshot stops arriving, its age becomes apparent remotely. That tells me I have lost fresh information, although it cannot tell me on its own whether the cause is an internet outage, an onboard power issue, or a computer failure.</p>
+    <p>The layers provide different kinds of visibility. They are not three independent safety systems. A Pi failure can take away the integrated monitoring, and a house-bank failure can take away multiple layers at once.</p>
+  </div>
+
+  <figure>
+    <div class="frame"><img src="/queenbee/defense-in-depth.png" alt="Queen Bee 2 defense in depth diagram"></div>
+    <figcaption>Figure 2. Defense in depth. Existing equipment, onboard monitoring and the shore-side mirror each have a distinct role. The diagram also identifies the honest gap: no hard-wired master alarm panel or automatic equipment shutdowns.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h2>What I've learned so far</h2>
+    <p><strong>Start with a problem you actually have.</strong> Dead batteries, an unnoticed bilge pump, an air-conditioning failure or a refrigerator warming up are better reasons to add a sensor than simply seeing a new gadget online.</p>
+    <p><strong>Don't confuse more information with better information.</strong> A hundred readings mean very little if you can't recognize which one needs your attention. A useful display should make abnormal conditions and stale data easy to identify.</p>
+    <p><strong>Keep the original equipment independent.</strong> The monitoring computer should add information, not become a new dependency for the boat's basic operation. Test loss of internet, missing sensors and interruption of the monitoring computer, and make sure the dashboard communicates those failures honestly.</p>
+    <p><strong>Leave room to grow.</strong> The advantage of a custom system is that I can add another node or data source without starting over. In my experience, the best leaders and the best systems are both willing to learn and adapt.</p>
+
+    <h2>An invitation to the boating community</h2>
+    <p>I'm by no means an expert, and there are plenty of people who know far more about individual pieces of this project than I do. I'd genuinely like to learn from them. I particularly appreciate Lee Hutchins of SV Unladen Swallow 2 sharing his automation project and encouraging this kind of discussion. His approach includes a dedicated alarm panel and automatic protective actions; Queen Bee's approach is a monitoring-only design. Different boats, different objectives, and plenty we can learn from each other.</p>
+    <p>If you're working on something similar, I'm happy to share what I've learned. As a Quark-elec distributor, I can also help with equipment and NMEA networking questions. Regardless of whether your boat is a center console, sailboat, classic cruiser or newer yacht, I suspect many of us have the same desire: fewer unpleasant surprises and more time actually enjoying the water.</p>
+    <p><strong>If your boat could tell you just one thing before it became a problem, what would you want it to tell you?</strong></p>
+    <p>What have I missed? What would you do differently? I'm all ears.</p>
+    <p>Next up on Queen Bee 2: exploring an affordable onboard diesel fuel-polishing system. Because apparently one project at a time just isn't in my nature.</p>
+
+    <div class="demo">
+      <a class="btn" href="https://captain.spurling.net/queenbee/view?t=-G6Yl7cNenRif3JNGyBhuqbWjjlqjS6-BExVIMPWIRs">SEE THE LIVE DEMO DASHBOARD</a>
+      <p class="note">The Demo Day view: the same dashboard described above, running on live data from Queen Bee 2 with her position masked.</p>
+    </div>
+
+    <div class="projnote">
+      <p>Project note: This is a description of my own working system as of December 2026, not a certified marine safety installation or wiring guide. Boat electrical installations and engine interfaces vary; have safety-critical and mains-voltage work reviewed by a qualified marine professional. Do not rely on this dashboard or an internet connection as your sole means of detecting an emergency.</p>
+    </div>
+  </div>
+
+  <footer>QUEEN BEE 2 &middot; BAYLINER 3888 &middot; DECEMBER 2026</footer>
+</div>
+</body>
+</html>
