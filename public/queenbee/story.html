@@ -137,6 +137,13 @@
   </figure>
 
   <div class="col">
+    <h2>Power and communications: keep the important things running</h2>
+    <p>Every time a boat transitions between shore power, generator power and batteries, I don't particularly want the monitoring system to go through an identity crisis and reboot.</p>
+    <p>The Pi, router, Cerbo, Quark equipment and sensor nodes are all powered from the 12-volt house system, using suitable DC conversion where necessary. The monitoring equipment stays powered through normal AC-source changes as long as the house bank remains healthy. If shore power goes away, the system can keep watching the battery discharge and reporting available readings without having to wait for the generator to start. Naturally, the supply is finite: if the house bank is depleted, the monitoring equipment will eventually stop.</p>
+    <p>The communications network follows much the same philosophy. The MikroTik router and WavLink access point provide a consistent internal boat network. Marina Wi-Fi is the preferred internet source when available, with cellular or Starlink as alternatives. The devices onboard remain connected to the same internal network, so I don't have to go around reconfiguring televisions, phones and other equipment every time I change internet sources. Individual streaming or remote sessions may briefly reconnect during a failover, but the local monitoring does not depend on the external connection.</p>
+  </div>
+
+  <div class="col">
     <h2>What I've learned so far</h2>
     <p><strong>Start with a problem you actually have.</strong> Dead batteries, an unnoticed bilge pump, an air-conditioning failure or a refrigerator warming up are better reasons to add a sensor than simply seeing a new gadget online.</p>
     <p><strong>Don't confuse more information with better information.</strong> A hundred readings mean very little if you can't recognize which one needs your attention. A useful display should make abnormal conditions and stale data easy to identify.</p>
