@@ -402,7 +402,8 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   async function loadWatcher() {
     const w = await pushStore.getMeta('watcher');
     const base = { seenEvents: [], active: {}, lastNotified: {},
-                   offlineOutstanding: false, seeded: false };
+                   offlineOutstanding: false, offlinePushover: false,
+                   seeded: false };
     return (w && typeof w === 'object') ? Object.assign(base, w) : base;
   }
   async function saveWatcher(w) { await pushStore.setMeta('watcher', w); }
@@ -483,26 +484,54 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
       }
     }
     if (w.offlineOutstanding) { w.offlineOutstanding = false; dirty = true; }
+    const pushoverBack = !!w.offlinePushover;
+    if (pushoverBack) { w.offlinePushover = false; dirty = true; }
     if (dirty) await saveWatcher(w);
     for (const n of notes) await notifyAll(n.title, n.body, n.tag);
+    if (pushoverBack) await notifyPushover('Queen Bee is back online.');
+  }
+
+  // Pushover delivery for the Pi-offline alert, beside Web Push: the
+  // one alert the Pi cannot send itself. Keys live only in the hub's
+  // environment (PUSHOVER_USER_KEY / PUSHOVER_API_TOKEN); with either
+  // unset, or on any network failure, the send is skipped silently.
+  async function notifyPushover(message) {
+    const user = process.env.PUSHOVER_USER_KEY;
+    const token = process.env.PUSHOVER_API_TOKEN;
+    if (!user || !token) return false;
+    try {
+      const resp = await fetch('https://api.pushover.net/1/messages.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token, user, title: 'Queen Bee', message }),
+        signal: AbortSignal.timeout(20000),
+      });
+      return resp.ok;
+    } catch (e) { return false; }
   }
 
   // Pi comms loss: one notification when the newest snapshot passes
-  // 15 minutes old, reset by the next fresh push.
+  // 15 minutes old, reset by the next fresh push. Web Push and
+  // Pushover each track their own outstanding flag, so a channel
+  // that starts working mid-episode still gets its one message.
   async function checkStale() {
     const row = await latest();
     if (!row) return false;
     if (now() - new Date(row.receivedAt).getTime() < STALE_MS) return false;
     const w = await loadWatcher();
-    if (w.offlineOutstanding) return false;
-    const sent = await notifyAll('Queen Bee',
-      'No data from the Pi for over 15 minutes. The boat may be offline.', 'pi-offline');
-    if (sent > 0) {
-      w.offlineOutstanding = true;
-      await saveWatcher(w);
-      return true;
+    let fired = false;
+    if (!w.offlineOutstanding) {
+      const sent = await notifyAll('Queen Bee',
+        'No data from the Pi for over 15 minutes. The boat may be offline.', 'pi-offline');
+      if (sent > 0) { w.offlineOutstanding = true; fired = true; }
     }
-    return false;
+    if (!w.offlinePushover) {
+      const sent = await notifyPushover(
+        'Queen Bee is offline: no data from the Pi for over 15 minutes.');
+      if (sent) { w.offlinePushover = true; fired = true; }
+    }
+    if (fired) await saveWatcher(w);
+    return fired;
   }
   let staleTimer = null;
   if (!disablePushTimer) {
@@ -1202,7 +1231,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
 
-  return { router, _push: { evaluateUpdate, checkStale, notifyAll, pushStore, ensureVapid },
+  return { router, _push: { evaluateUpdate, checkStale, notifyAll, notifyPushover, pushStore, ensureVapid },
            _share: { active: shareActive },
            _cams: { stillStore },
            _weather: { parseWeather, fetchHubWeather, pendingWeather } };
