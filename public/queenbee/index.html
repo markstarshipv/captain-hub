@@ -107,6 +107,8 @@
   /* ---------- history & events ---------- */
   .hist-axis{display:flex; justify-content:space-between; font-size:10px;
     color:var(--muted); letter-spacing:1px; margin-top:4px;}
+  .hist-head{cursor:pointer; display:flex; justify-content:space-between; align-items:center;}
+  .hist-chev{color:var(--cyan); font-size:12px;}
   .ev-row{display:flex; gap:11px; padding:8px 2px; border-bottom:1px solid #12293d; align-items:baseline;}
   .ev-dot{width:8px; height:8px; border-radius:50%; flex:none; position:relative; top:-1px;}
   .ev-time{font-size:11.5px; color:var(--muted); white-space:nowrap; min-width:118px;}
@@ -375,13 +377,18 @@
 
   <div class="grid" style="margin-top:12px">
     <div class="card wide">
-      <h3>BATTERY HISTORY</h3>
+      <h3 class="hist-head" id="histHead">BATTERY HISTORY<span class="hist-chev" id="histChev">&#9656;</span></h3>
+      <div id="histBody" style="display:none">
       <div class="ais-range" id="histRange">
         <button type="button" data-hist="24h" class="on">24H</button>
         <button type="button" data-hist="7d">7D</button>
       </div>
+      <div class="ais-range" id="histMode">
+        <button type="button" data-mode="line" class="on">LINE</button>
+        <button type="button" data-mode="bars">BARS</button>
+      </div>
       <svg id="histChart" width="100%" height="150" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
-      <div class="hist-axis"><span id="histT0"></span><span id="histT1"></span><span id="histT2"></span></div>
+      <div class="hist-axis" id="histAxis"><span id="histT0"></span><span id="histT1"></span><span id="histT2"></span></div>
       <div class="foot-note" id="histLegend"><span style="color:var(--cyan)">&#9644; VOLTAGE (10&ndash;15 V)</span> &middot; <span style="color:var(--green)">&#9644; CURRENT (&plusmn;30 A)</span></div>
       <div class="foot-note" id="epSummary"></div>
       <div class="ev-empty" id="histEmpty" style="display:none">No history yet</div>
@@ -394,6 +401,7 @@
           <thead><tr><th>TIME</th><th class="num">AVG AMPS</th><th class="num">SOC RANGE</th><th class="num">NET AH</th></tr></thead>
           <tbody id="histBucketBody"></tbody>
         </table>
+      </div>
       </div>
     </div>
   </div>
@@ -1663,6 +1671,18 @@ function energyTrendSvg(daily){
     `<line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="#1c3d57"/>` + bars + '</svg>';
 }
 
+let histOpen = false;
+function wireHistCollapse(){
+  const head = $('histHead'), body = $('histBody'), chev = $('histChev');
+  if (!head || !body) return;
+  head.addEventListener('click', () => {
+    histOpen = !histOpen;
+    body.style.display = histOpen ? '' : 'none';
+    if (chev) chev.innerHTML = histOpen ? '&#9662;' : '&#9656;';
+  });
+}
+wireHistCollapse();
+
 let histRangeSel = '24h';
 function wireHistRange(){
   const row = $('histRange');
@@ -1687,6 +1707,17 @@ function wireHistBuckets(){
   }));
 }
 wireHistBuckets();
+let histModeSel = 'line';
+function wireHistMode(){
+  const row = $('histMode');
+  if (!row) return;
+  row.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    histModeSel = b.getAttribute('data-mode') === 'bars' ? 'bars' : 'line';
+    row.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    if (aisLastState) renderHistory(aisLastState);
+  }));
+}
+wireHistMode();
 function historyBuckets(hist, bucketMin){
   const pts = (Array.isArray(hist) ? hist : [])
     .filter(p => p && !isNaN(Date.parse(p.t)))
@@ -1722,6 +1753,52 @@ function historyBuckets(hist, bucketMin){
       socMin: b.socMin, socMax: b.socMax, ah: b.ah }))
     .sort((a, b) => b.start - a.start);
 }
+/* ---------- battery history bars: bucket averages on the chart ----
+   The most recent 8 hours of buckets from historyBuckets (the same
+   math the breakdown table prints), drawn as bars around a zero
+   line: charging above in green, discharging below in cyan, the
+   signed average printed on each bar and its start time under it.
+   Slots with no samples in the window stay empty, so a gap in the
+   record shows as a gap on the chart. */
+function historyBarsModel(hist, bucketMin, W, H){
+  const rows = historyBuckets(hist, bucketMin);
+  if (!rows.length) return null;
+  const count = Math.max(1, Math.round(480 / bucketMin));
+  const step = bucketMin * 60000;
+  const winStart = rows[0].start - (count - 1) * step;
+  const byStart = new Map(rows.map(r => [r.start, r.avgAmps]));
+  let maxAbs = 0;
+  for (let i = 0; i < count; i++){
+    const v = byStart.get(winStart + i * step);
+    if (typeof v === 'number') maxAbs = Math.max(maxAbs, Math.abs(v));
+  }
+  const scale = Math.max(maxAbs, 5);
+  const top = 16, bottom = H - 26;
+  const zeroY = Math.round((top + bottom) / 2);
+  const half = (bottom - top) / 2;
+  const slot = W / count;
+  const bw = Math.min(slot * 0.62, 46);
+  const bars = [];
+  for (let i = 0; i < count; i++){
+    const start = winStart + i * step;
+    const v = byStart.has(start) ? byStart.get(start) : null;
+    const cx = slot * (i + 0.5);
+    const bar = { cx: +cx.toFixed(1), x: +(cx - bw / 2).toFixed(1),
+      w: +bw.toFixed(1), start, avgAmps: v, y: zeroY, h: 0,
+      valY: zeroY - 5, label: null, color: '#38c6da',
+      time: fmtClock(new Date(start)) };
+    if (typeof v === 'number'){
+      const h = Math.max(2, Math.abs(v) / scale * half);
+      bar.h = +h.toFixed(1);
+      bar.label = (v >= 0 ? '+' : '') + v.toFixed(1);
+      bar.color = v >= 0 ? '#3ddc84' : '#38c6da';
+      if (v >= 0){ bar.y = +(zeroY - h).toFixed(1); bar.valY = +(zeroY - h - 4).toFixed(1); }
+      else bar.valY = +(zeroY + h + 11).toFixed(1);
+    }
+    bars.push(bar);
+  }
+  return { bars, zeroY, timeY: H - 4 };
+}
 function renderHistBuckets(s){
   const wrap = $('histBreakdown');
   if (!wrap) return;
@@ -1751,6 +1828,15 @@ function renderHistory(s){
   renderHistBuckets(s);
   const svg = $('histChart');
   const legend = $('histLegend');
+  const modeRow = $('histMode');
+  const axisRow = $('histAxis');
+  const barsMode = histRangeSel === '24h' && histModeSel === 'bars';
+  if (modeRow) modeRow.style.display = histRangeSel === '7d' ? 'none' : '';
+  if (!barsMode){
+    svg.setAttribute('viewBox', '0 0 600 150');
+    svg.setAttribute('height', '150');
+    if (axisRow) axisRow.style.display = '';
+  }
   if (histRangeSel === '7d'){
     if (legend) legend.innerHTML = '<span style="color:var(--cyan)">&#9644; DAILY VOLTAGE RANGE (10.5&ndash;15 V)</span> &middot; <span style="color:var(--gold)">&#9679; DAILY AVERAGE</span>';
     const model = dailyChartModel(s.dailyHistory, 600, 150);
@@ -1769,6 +1855,29 @@ function renderHistory(s){
     $('histT0').textContent = model.first;
     $('histT1').textContent = model.mid;
     $('histT2').textContent = model.last;
+    return;
+  }
+  if (barsMode){
+    if (legend) legend.innerHTML = '<span style="color:var(--green)">&#9644; CHARGING</span> &middot; <span style="color:var(--cyan)">&#9644; DISCHARGING</span>';
+    const model = historyBarsModel(s.history, histBucketMin, 600, 170);
+    if (!model){
+      svg.innerHTML = '';
+      $('histEmpty').style.display = 'block';
+      $('histT0').textContent = $('histT1').textContent = $('histT2').textContent = '';
+      return;
+    }
+    $('histEmpty').style.display = 'none';
+    svg.setAttribute('viewBox', '0 0 600 170');
+    svg.setAttribute('height', '170');
+    if (axisRow) axisRow.style.display = 'none';
+    $('histT0').textContent = $('histT1').textContent = $('histT2').textContent = '';
+    svg.innerHTML =
+      `<line x1="0" y1="${model.zeroY}" x2="600" y2="${model.zeroY}" stroke="#2a5a7a" stroke-width="1"/>` +
+      model.bars.map(bar =>
+        (bar.avgAmps == null ? '' :
+          `<rect x="${bar.x}" y="${bar.y}" width="${bar.w}" height="${bar.h}" rx="2" fill="${bar.color}"/>` +
+          `<text x="${bar.cx}" y="${bar.valY}" fill="${bar.color}" font-size="10" font-weight="700" text-anchor="middle">${bar.label}</text>`) +
+        `<text x="${bar.cx}" y="${model.timeY}" fill="#7fa3b5" font-size="9" text-anchor="middle">${escText(bar.time)}</text>`).join('');
     return;
   }
   if (legend) legend.innerHTML = '<span style="color:var(--cyan)">&#9644; VOLTAGE (10&ndash;15 V)</span> &middot; <span style="color:var(--green)">&#9644; CURRENT (&plusmn;30 A)</span>';
