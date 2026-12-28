@@ -265,6 +265,16 @@ app.use('/fuelling', fuelling.router);
 app.use('/friday', friday.router);
 app.use('/before-we-leave', attention.router);
 app.use('/timeclock', timeclock.router);
+// The Queen Bee dashboard page uses relative URLs (logo.png, state.json,
+// api/latest.json), which only resolve under /queenbee/. At the no-slash
+// URL they resolve to the site root and 404, leaving the page stuck on
+// demo data with a broken logo, so send /queenbee to /queenbee/ first.
+// This runs before the router's requireAuth on purpose: the redirect
+// itself needs no sign-in.
+app.get('/queenbee', (req, res) => {
+  const q = req.originalUrl.slice('/queenbee'.length);
+  res.redirect(301, '/queenbee/' + q);
+});
 app.use('/queenbee', queenbee.router);
 app.use('/tides', tides.router);
 app.use('/', inquiries.router);
