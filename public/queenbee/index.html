@@ -398,7 +398,7 @@
           <button type="button" data-bucket="60" class="on">1 HOUR</button>
         </div>
         <table class="ais-table">
-          <thead><tr><th>TIME</th><th class="num">AVG AMPS</th><th class="num">SOC RANGE</th><th class="num">NET AH</th></tr></thead>
+          <thead><tr><th>TIME</th><th class="num">AVG LOAD</th><th class="num">SOC RANGE</th><th class="num">LOAD AH</th></tr></thead>
           <tbody id="histBucketBody"></tbody>
         </table>
       </div>
@@ -1733,14 +1733,16 @@ function historyBuckets(hist, bucketMin){
     const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(),
       Math.floor(startMin / 60), startMin % 60).getTime();
     let b = byStart.get(start);
-    if (!b){ b = { start, ampSum: 0, ampCount: 0, loadSum: 0, loadCount: 0, socMin: null, socMax: null, ah: 0 }; byStart.set(start, b); }
-    if (p.load != null){ b.loadSum += p.load; b.loadCount++; }
+    if (!b){ b = { start, ampSum: 0, ampCount: 0, loadSum: 0, loadCount: 0, loadAh: 0, socMin: null, socMax: null, ah: 0 }; byStart.set(start, b); }
+    // Each sample stands for the stretch until the next one (the
+    // ring samples every 5 minutes; a gap over 10 minutes is an
+    // outage, not draw, so it is capped). The same weighting feeds
+    // both net amp-hour sums; the load sum counts only the samples
+    // that carry a load figure.
+    const gap = (i + 1 < pts.length) ? pts[i + 1].ms - p.ms : 300000;
+    const secs = Math.min(Math.max(gap, 0), 600000) / 1000;
+    if (p.load != null){ b.loadSum += p.load; b.loadCount++; b.loadAh += p.load * secs / 3600; }
     if (p.amps != null){
-      // Each sample stands for the stretch until the next one (the
-      // ring samples every 5 minutes; a gap over 10 minutes is an
-      // outage, not draw, so it is capped).
-      const gap = (i + 1 < pts.length) ? pts[i + 1].ms - p.ms : 300000;
-      const secs = Math.min(Math.max(gap, 0), 600000) / 1000;
       b.ampSum += p.amps; b.ampCount++;
       b.ah += p.amps * secs / 3600;
     }
@@ -1753,6 +1755,7 @@ function historyBuckets(hist, bucketMin){
     .map(b => ({ start: b.start,
       avgAmps: b.ampCount ? b.ampSum / b.ampCount : null,
       avgLoad: b.loadCount ? b.loadSum / b.loadCount : null,
+      loadAh: b.loadCount ? b.loadAh : null,
       socMin: b.socMin, socMax: b.socMax, ah: b.ah }))
     .sort((a, b) => b.start - a.start);
 }
@@ -1814,12 +1817,12 @@ function renderHistBuckets(s){
   const rows = historyBuckets(s.history, histBucketMin);
   if (!rows.length){ wrap.style.display = 'none'; return; }
   wrap.style.display = '';
-  const signed = v => v == null ? '–' : (v >= 0 ? '+' : '') + v.toFixed(1);
+  const plain = v => v == null ? '–' : v.toFixed(1);
   $('histBucketBody').innerHTML = rows.map(r =>
     `<tr><td>${escText(fmtDayTime(new Date(r.start).toISOString()))}</td>` +
-    `<td class="num" style="color:${ampsColor(r.avgAmps)}">${signed(r.avgAmps)}</td>` +
+    `<td class="num" style="color:var(--cyan)">${plain(r.avgLoad)}</td>` +
     `<td class="num">${r.socMin == null ? '–' : Math.round(r.socMin) + '\u2013' + Math.round(r.socMax) + '%'}</td>` +
-    `<td class="num">${signed(r.ah)}</td></tr>`).join('');
+    `<td class="num">${plain(r.loadAh)}</td></tr>`).join('');
 }
 function renderEpisodeSummary(s){
   const el = $('epSummary');
