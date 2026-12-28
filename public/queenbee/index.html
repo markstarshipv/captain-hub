@@ -2750,20 +2750,36 @@ setInterval(() => {
   demoState.starter = jitter(demoState.starter, 0.04, 2);
   renderAll(demoView(), false);
 }, 3000);
+function applySnapshot(s){
+  sawSnapshot = true;
+  const hasBattery = !!(s.battery && s.battery.volts != null);
+  if (hasBattery){
+    live = true;
+    $('modePill').textContent = 'LIVE DATA';
+    $('modePill').classList.add('live');
+  }
+  renderAll(s, hasBattery || sawSnapshot);
+}
+/* On the hub there is no state.json route: the page is served from
+   /queenbee/ and the live snapshot lives at api/latest.json behind the
+   hub sign-in, wrapped as { receivedAt, ageSeconds, snapshot }. The
+   fallback fails silently: signed out it gets a 401 and the page
+   stays on demo. */
+async function pollHub(){
+  try {
+    const r = await fetch('api/latest.json', { credentials: 'same-origin', cache: 'no-store' });
+    if (!r.ok) return;
+    const a = await r.json();
+    if (a && a.snapshot && typeof a.snapshot === 'object') applySnapshot(a.snapshot);
+  } catch (e) { /* no hub snapshot either: stay on demo */ }
+}
 async function pollLive(){
   try {
     const r = await fetch('state.json', {cache: 'no-store'});
-    if (!r.ok) return;
+    if (!r.ok) return pollHub();
     const s = await r.json();
-    sawSnapshot = true;
-    const hasBattery = !!(s.battery && s.battery.volts != null);
-    if (hasBattery){
-      live = true;
-      $('modePill').textContent = 'LIVE DATA';
-      $('modePill').classList.add('live');
-    }
-    renderAll(s, hasBattery || sawSnapshot);
-  } catch (e) { /* no collector yet: stay on demo */ }
+    applySnapshot(s);
+  } catch (e) { return pollHub(); }
 }
 pollLive();
 setInterval(pollLive, 5000);
