@@ -1510,7 +1510,7 @@ function renderHelmTemps(s){
   put('tp4', t.probe4, tf);
   put('tSalonT', t.salon_temp, tf);
   put('tSalonRh', t.salon_humidity, v => Math.round(v) + '%');
-  put('tSalonP', t.salon_pressure, v => v.toFixed(1) + ' hPa');
+  put('tSalonP', t.salon_pressure, v => v.toFixed(2) + ' inHg');
 }
 
 function renderTanks(s){
