@@ -39,6 +39,10 @@
   .val.ok{color:var(--green);} .val.warn{color:var(--amber);}
   .val.bad{color:var(--red);} .val.mut{color:var(--muted); font-weight:600;}
   .val.nav{color:var(--cyan);}
+  /* Stale readings: the sensor is installed but not reporting, so
+     its last known value shows in the amber caution colour instead
+     of blanking or claiming NOT INSTALLED. */
+  .stale{color:var(--amber) !important;}
 
   /* ---------- page tabs ---------- */
   nav.pages{display:flex; gap:8px; margin:2px 0 14px; flex-wrap:wrap;}
@@ -1072,6 +1076,11 @@ function anchorPlotModel(anchor, gps){
 }
 
 /* ---------- status strip model ---------- */
+// A depth last heard longer ago than this is stale: shown amber as
+// the last known value, not OFFLINE. Generous because the hub page
+// renders snapshots the Pi pushes every 3 minutes, so depthAt is
+// already minutes old on arrival there.
+const DEPTH_STALE_MS = 360000;
 function stripModel(s, live, opts){
   const b = s.battery || {};
   const m = {};
@@ -1091,7 +1100,19 @@ function stripModel(s, live, opts){
     m.batt = { t: Math.round(b.soc) + '% · ' + word,
       cls: b.soc < 20 ? 'bad' : (b.soc < 40 ? 'warn' : 'ok') };
   } else m.batt = { t: '–', cls: 'mut' };
-  if (typeof s.depthFt === 'number') m.depth = { t: s.depthFt.toFixed(1) + ' FT', cls: 'nav' };
+  // Depth: a value heard within DEPTH_STALE_MS is live (cyan). An
+  // older one is the last known depth: the sounder IS installed, it
+  // is just switched off (flybridge switch) or quiet, so its last
+  // value shows amber instead of OFFLINE. depthAt is stamped by
+  // the collector on every depth sentence; a state without it
+  // (older files, the demo view) treats a present value as live,
+  // as before. OFFLINE/dash remains only for a depth that has
+  // never reported in the current data.
+  const depthAtMs = s.depthAt ? Date.parse(s.depthAt) : NaN;
+  const depthStale = typeof s.depthFt === 'number' && !isNaN(depthAtMs)
+    && (Date.now() - depthAtMs > DEPTH_STALE_MS);
+  if (typeof s.depthFt === 'number')
+    m.depth = { t: s.depthFt.toFixed(1) + ' FT', cls: depthStale ? 'stale' : 'nav' };
   else m.depth = live ? { t: 'OFFLINE', cls: 'mut' } : { t: '–', cls: 'mut' };
   m.net = s.network
     ? { t: String(s.network).toUpperCase() + (live ? ' · LIVE' : ' · DEMO'), cls: live ? 'ok' : 'mut' }
@@ -1107,7 +1128,7 @@ function stripModel(s, live, opts){
   // NO ALARMS is never read as "everything is fitted and working".
   m.offline = 0;
   if (live){
-    if (typeof s.depthFt !== 'number') m.offline++;
+    if (typeof s.depthFt !== 'number' || depthStale) m.offline++;
     if (!(s.gps && typeof s.gps.lat === 'number')) m.offline++;
     if (!(s.shore && typeof s.shore.connected === 'boolean')
         && !(s.power && typeof s.power === 'object')) m.offline++;
@@ -1901,30 +1922,33 @@ function renderElectrical(s, live){
 
 function renderTemps(s, live){
   const t = s.temps || {};
-  const put = (id, v) => {
-    const el = $(id);
-    if (typeof v === 'number') el.textContent = Math.round(v) + '°F';
-    else el.innerHTML = live ? NOTINST : '–';
-  };
-  // Node readings in the temps section (the helm probes and the future
-  // engine_room key) are only shown while the section is fresh, the
-  // same rule the TEMPERATURES card applies. Freshness trusts the
-  // collector's stale flag (set on the first failed poll, so a dead
-  // node blanks promptly on the Pi); the age backstop is a generous
-  // 15 minutes because the hub page renders snapshots the Pi pushes
-  // every 3 minutes, so fetchedAt is already minutes old on arrival
-  // there and a tight backstop would blank live readings.
+  // Freshness trusts the collector's stale flag (set on the first
+  // failed poll); the age backstop is a generous 15 minutes because
+  // the hub page renders snapshots the Pi pushes every 3 minutes,
+  // so fetchedAt is already minutes old on arrival there. Stale no
+  // longer blanks a reading that exists: the sensor IS installed,
+  // it is just not reporting, so its last value shows in the amber
+  // stale colour. NOT INSTALLED is only for a reading that has
+  // never reported at all (the engine room until the locker node
+  // exists and publishes engine_room).
   let stale = t.stale === true;
   if (!stale && t.fetchedAt){
     const at = Date.parse(t.fetchedAt);
     if (!isNaN(at) && Date.now() - at > 900000) stale = true;
   }
-  const node = v => (!stale && typeof v === 'number') ? v : undefined;
-  put('tEngine', node(t.engine_room));
+  const put = (id, v) => {
+    const el = $(id);
+    el.classList.toggle('stale', stale && typeof v === 'number');
+    if (typeof v === 'number') el.textContent = Math.round(v) + '°F';
+    else el.innerHTML = live ? NOTINST : '–';
+  };
+  put('tEngine', t.engine_room);
   put('tSalon', t.salonF);
-  put('tState', node(t.probe3));
-  put('tGalley', node(t.probe2));
-  $('rhSalon').textContent = typeof t.salonRh === 'number' ? Math.round(t.salonRh) + '% RH' : '';
+  put('tState', t.probe3);
+  put('tGalley', t.probe2);
+  const rh = $('rhSalon');
+  rh.classList.toggle('stale', stale && typeof t.salonRh === 'number');
+  rh.textContent = typeof t.salonRh === 'number' ? Math.round(t.salonRh) + '% RH' : '';
 }
 
 function renderHelmTemps(s){
@@ -1936,7 +1960,12 @@ function renderHelmTemps(s){
   }
   const put = (id, v, fmt) => {
     const el = $(id);
-    if (el) el.textContent = (!stale && typeof v === 'number') ? fmt(v) : '–';
+    if (!el) return;
+    // Same rule as the thermometer tiles: a reading that exists
+    // shows its last value, amber when stale; a dash is only for
+    // a reading that has never reported.
+    el.classList.toggle('stale', stale && typeof v === 'number');
+    el.textContent = (typeof v === 'number') ? fmt(v) : '–';
   };
   const tf = v => Math.round(v) + '°F';
   put('tp1', t.probe1, tf);
