@@ -271,7 +271,10 @@ app.use('/timeclock', timeclock.router);
 // demo data with a broken logo, so send /queenbee to /queenbee/ first.
 // This runs before the router's requireAuth on purpose: the redirect
 // itself needs no sign-in.
-app.get('/queenbee', (req, res) => {
+app.get('/queenbee', (req, res, next) => {
+  // Express non-strict routing also matches '/queenbee/' here; only the
+  // exact no-slash path redirects, everything else falls through as before.
+  if (req.path !== '/queenbee') return next();
   const q = req.originalUrl.slice('/queenbee'.length);
   res.redirect(301, '/queenbee/' + q);
 });
