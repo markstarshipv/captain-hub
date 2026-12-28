@@ -2676,7 +2676,8 @@ document.querySelectorAll('.netrow button').forEach(btn => {
 
 /* ================= demo view + live polling ================= */
 const demoState = { amps: 6.0, volts: 13.91, soc: 97, charger: 14.6,
-  starter: 12.98, tEngine: 64, tSalon: 69, rhSalon: 54, tState: 66, tGalley: 70 };
+  starter: 12.98, tEngine: 64, tSalon: 69, rhSalon: 54, tState: 66, tGalley: 70,
+  tFreezer: 0, tFridge: 35, pSalon: 30.0 };
 function jitter(v, amt, dp){
   return Math.round((v + (Math.random() - 0.5) * amt) * 10 ** dp) / 10 ** dp;
 }
@@ -2686,8 +2687,11 @@ function demoView(){
       chargerAmps: demoState.charger, starterVolts: demoState.starter },
     temps: { engineRoomF: demoState.tEngine, salonF: demoState.tSalon,
       salonRh: demoState.rhSalon, stateroomF: demoState.tState,
-      probe2: demoState.tGalley, probe3: demoState.tState,
-      engine_room: demoState.tEngine, fetchedAt: new Date().toISOString() },
+      probe1: demoState.tFreezer, probe2: demoState.tGalley,
+      probe3: demoState.tState, probe4: demoState.tFridge,
+      salon_temp: demoState.tSalon, salon_humidity: demoState.rhSalon,
+      salon_pressure: demoState.pSalon, pressureInHg: demoState.pSalon,
+      stale: false, fetchedAt: new Date().toISOString() },
     tide: { station: 'Broad Creek', heightFt: 5.3, direction: 'Falling',
       nextEvent: 'Next low 7:40 AM' } };
 }
