@@ -30,7 +30,8 @@ const MAX_FILE_ROWS = 2500; // ~7 days at a 4-minute cadence, plus slack
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 
 function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel,
-                          passwordLevel, pushSender, nowFn, vapidSubject, disablePushTimer }) {
+                          passwordLevel, pushSender, nowFn, vapidSubject, disablePushTimer,
+                          mailSender }) {
   const now = typeof nowFn === 'function' ? nowFn : () => Date.now();
   const router = express.Router();
   const pushToken = process.env.QUEENBEE_PUSH_TOKEN || reportToken || '';
@@ -403,7 +404,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     const w = await pushStore.getMeta('watcher');
     const base = { seenEvents: [], active: {}, lastNotified: {},
                    offlineOutstanding: false, offlinePushover: false,
-                   seeded: false };
+                   offlineEmail: false, seeded: false };
     return (w && typeof w === 'object') ? Object.assign(base, w) : base;
   }
   async function saveWatcher(w) { await pushStore.setMeta('watcher', w); }
@@ -486,9 +487,19 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     if (w.offlineOutstanding) { w.offlineOutstanding = false; dirty = true; }
     const pushoverBack = !!w.offlinePushover;
     if (pushoverBack) { w.offlinePushover = false; dirty = true; }
+    const emailBack = !!w.offlineEmail;
+    if (emailBack) { w.offlineEmail = false; dirty = true; }
     if (dirty) await saveWatcher(w);
     for (const n of notes) await notifyAll(n.title, n.body, n.tag);
     if (pushoverBack) await notifyPushover('Queen Bee is back online.');
+    if (emailBack) {
+      await sendAlertEmail('Queen Bee back online', [
+        'Queen Bee is reporting again.',
+        '',
+        'The latest push reached the hub at ' +
+          etStamp(new Date(now()).toISOString()) + '.',
+      ].join('\n'));
+    }
   }
 
   // Pushover delivery for the Pi-offline alert, beside Web Push: the
@@ -510,9 +521,69 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     } catch (e) { return false; }
   }
 
+  // ---- alert email --------------------------------------------------
+  // The offline and back-online emails are sent by the hub itself, so
+  // they go out with no approval step on anyone's phone (the earlier
+  // watch-hook path asked Mark to approve mail addressed to himself,
+  // which defeated the alert; retired Dec 27, 2026). Transport is the
+  // inquiries.js pattern: Gmail SMTP with an App Password, created
+  // lazily. Credentials come from the environment only: GMAIL_USER
+  // (defaults to n4128r@gmail.com) and GMAIL_APP_PASSWORD; with the
+  // password unset the send is skipped silently, exactly like inquiry
+  // mail. A mail failure is logged and reported as false, never
+  // thrown into the stale-check or push flows.
+  const ALERT_EMAIL_TO = 'mark@spurling.net';
+  function etStamp(iso) {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', year: 'numeric', month: 'short',
+      day: 'numeric', hour: 'numeric', minute: '2-digit',
+      timeZoneName: 'short',
+    }).format(new Date(iso));
+  }
+  let alertTransporter = null;
+  function alertMailer() {
+    const pass = process.env.GMAIL_APP_PASSWORD || '';
+    if (!pass) return null;
+    if (!alertTransporter) {
+      const user = process.env.GMAIL_USER || 'n4128r@gmail.com';
+      const nodemailer = require('nodemailer');
+      alertTransporter = nodemailer.createTransport({
+        host: 'smtp.gmail.com', port: 465, secure: true,
+        auth: { user, pass },
+      });
+      alertTransporter._fromUser = user;
+    }
+    return alertTransporter;
+  }
+  // Tests inject mailSender (the pushSender pattern) to capture mail
+  // instead of sending it; production passes none and uses Gmail.
+  async function sendAlertEmail(subject, text) {
+    try {
+      if (typeof mailSender === 'function') {
+        await mailSender({ to: ALERT_EMAIL_TO, subject, text });
+        return true;
+      }
+      const t = alertMailer();
+      if (!t) {
+        console.log('queenbee alert email skipped: GMAIL_APP_PASSWORD not set');
+        return false;
+      }
+      await t.sendMail({
+        from: '"Queen Bee alerts" <' + t._fromUser + '>',
+        to: ALERT_EMAIL_TO,
+        subject,
+        text,
+      });
+      return true;
+    } catch (e) {
+      console.error('queenbee alert email failed:', e.message);
+      return false;
+    }
+  }
+
   // Pi comms loss: one notification when the newest snapshot passes
-  // 15 minutes old, reset by the next fresh push. Web Push and
-  // Pushover each track their own outstanding flag, so a channel
+  // 15 minutes old, reset by the next fresh push. Web Push, Pushover
+  // and email each track their own outstanding flag, so a channel
   // that starts working mid-episode still gets its one message.
   async function checkStale() {
     const row = await latest();
@@ -529,6 +600,18 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
       const sent = await notifyPushover(
         'Queen Bee is offline: no data from the Pi for over 15 minutes.');
       if (sent) { w.offlinePushover = true; fired = true; }
+    }
+    if (!w.offlineEmail) {
+      const sent = await sendAlertEmail('Queen Bee offline alert', [
+        'Queen Bee has stopped reporting.',
+        '',
+        'No data from the Pi for over 15 minutes. The last push reached ' +
+          'the hub at ' + etStamp(row.receivedAt) + '.',
+        '',
+        'Usual causes: the marina internet is down, the Pi or router ' +
+          'lost power, or the push service on the Pi stopped.',
+      ].join('\n'));
+      if (sent) { w.offlineEmail = true; fired = true; }
     }
     if (fired) await saveWatcher(w);
     return fired;
@@ -1231,7 +1314,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
 
-  return { router, _push: { evaluateUpdate, checkStale, notifyAll, notifyPushover, pushStore, ensureVapid },
+  return { router, _push: { evaluateUpdate, checkStale, notifyAll, notifyPushover, sendAlertEmail, pushStore, ensureVapid },
            _share: { active: shareActive },
            _cams: { stillStore },
            _weather: { parseWeather, fetchHubWeather, pendingWeather } };
