@@ -74,6 +74,10 @@
     font-weight:700; color:var(--amber); border:1px solid #6b5518;
     background:#241c08; border-radius:12px; padding:3px 9px; margin-left:8px;
     vertical-align:2px;}
+  /* Hard hide for a card with nothing honest to show (live page, no
+     real data yet): !important so the demo-visibility pass, which
+     writes inline display on registered cards, cannot undo it. */
+  .qb-hide{display:none !important;}
 
   .temps{display:grid; gap:12px; grid-template-columns:repeat(4,1fr); margin-top:12px;}
   .temp{display:flex; align-items:center; gap:11px; padding:13px 16px;}
@@ -1342,8 +1346,8 @@ function seriesWindow(pts){
    Deterministic per calendar day (seeded), so re-renders do not make
    the curves jump around. These are DEMO data, badged and hatched
    like every other demo section and hidden by the DEMO toggle. The
-   plumbing is the point: when the ESP32 nodes publish a real
-   tempHistory section, or the PZEM modules a real powerHistory
+   plumbing is the point: when the collector records a real
+   tempsHistory section, or the PZEM modules a real powerHistory
    section, in state.json, the models below prefer it and the charts
    go live with no page change. */
 function seededRand(seed){
@@ -1375,12 +1379,16 @@ function demoTempSeries(nowMs){
   return pts;
 }
 function tempHistoryModel(s){
-  const raw = Array.isArray(s.tempHistory) ? s.tempHistory : null;
+  const raw = Array.isArray(s.tempsHistory) ? s.tempsHistory : null;
   if (raw && raw.length >= 2){
+    // Real samples carry the temps section's own keys: salon_temp /
+    // salon_humidity from the salon sensor, probe3 the master
+    // stateroom (the chart's stateroom series), engine_room when a
+    // node ever publishes it. Missing keys simply do not draw.
     const pts = raw.filter(p => p && !isNaN(Date.parse(p.t)))
-      .map(p => ({ ms: Date.parse(p.t), salonF: p.salonF,
-        stateroomF: p.stateroomF, engineRoomF: p.engineRoomF,
-        salonRh: p.salonRh })).sort((a, b) => a.ms - b.ms);
+      .map(p => ({ ms: Date.parse(p.t), salonF: p.salon_temp,
+        stateroomF: p.probe3, engineRoomF: p.engine_room,
+        salonRh: p.salon_humidity })).sort((a, b) => a.ms - b.ms);
     if (pts.length >= 2) return { demo: false, pts };
   }
   return { demo: true, pts: demoTempSeries(Date.now()) };
@@ -1878,11 +1886,16 @@ function renderTemps(s, live){
   };
   // Node readings in the temps section (the helm probes and the future
   // engine_room key) are only shown while the section is fresh, the
-  // same rule the TEMPERATURES card applies.
+  // same rule the TEMPERATURES card applies. Freshness trusts the
+  // collector's stale flag (set on the first failed poll, so a dead
+  // node blanks promptly on the Pi); the age backstop is a generous
+  // 15 minutes because the hub page renders snapshots the Pi pushes
+  // every 3 minutes, so fetchedAt is already minutes old on arrival
+  // there and a tight backstop would blank live readings.
   let stale = t.stale === true;
   if (!stale && t.fetchedAt){
     const at = Date.parse(t.fetchedAt);
-    if (!isNaN(at) && Date.now() - at > 180000) stale = true;
+    if (!isNaN(at) && Date.now() - at > 900000) stale = true;
   }
   const node = v => (!stale && typeof v === 'number') ? v : undefined;
   put('tEngine', node(t.engine_room));
@@ -1897,7 +1910,7 @@ function renderHelmTemps(s){
   let stale = t.stale === true;
   if (!stale && t.fetchedAt){
     const at = Date.parse(t.fetchedAt);
-    if (!isNaN(at) && Date.now() - at > 180000) stale = true;
+    if (!isNaN(at) && Date.now() - at > 900000) stale = true;
   }
   const put = (id, v, fmt) => {
     const el = $(id);
@@ -2055,13 +2068,24 @@ function renderPowerHistory(s){
   $('powT2').textContent = fmtClock(new Date(win.t1));
 }
 
-/* Cabin temperature / humidity history: real tempHistory from
-   state.json when the ESP32 nodes publish it, the synthesized demo
-   series (badged, hatched, toggle-hidden) until then. */
-function renderTempHist(s){
+/* Cabin temperature / humidity history: real tempsHistory from
+   state.json once the collector has recorded samples, the
+   synthesized demo series (badged, hatched, toggle-hidden) on the
+   demo view. On a live page with no real samples yet the card
+   hides entirely rather than dress the demo series up as the
+   last 24 hours. */
+function renderTempHist(s, isLive){
   const m = tempHistoryModel(s);
+  const card = $('tempHistCard');
+  if (m.demo && isLive){
+    $('tempHistBadge').style.display = 'none';
+    regDemo('tempHist', card, false);
+    card.classList.add('qb-hide');
+    return;
+  }
+  card.classList.remove('qb-hide');
   $('tempHistBadge').style.display = m.demo ? '' : 'none';
-  regDemo('tempHist', $('tempHistCard'), m.demo);
+  regDemo('tempHist', card, m.demo);
   const svg = $('tempChart');
   const win = seriesWindow(m.pts);
   if (!win){
@@ -2704,7 +2728,7 @@ function renderAll(s, isLive){
   renderElectrical(s, isLive);
   renderTemps(s, isLive);
   renderHelmTemps(s);
-  renderTempHist(s);
+  renderTempHist(s, isLive);
   renderTanks(s);
   renderEngines(s);
   renderBilge(s);
