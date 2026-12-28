@@ -12,3 +12,7 @@ services:
         sync: false
       - key: REPORT_TOKEN
         generateValue: true
+      - key: PUSHOVER_USER_KEY
+        sync: false
+      - key: PUSHOVER_API_TOKEN
+        sync: false
