@@ -251,7 +251,8 @@
       <tr><td class="name">Battery history</td><td>House bank samples</td><td>The Pi state file</td><td>Every 5 minutes; 24 hours kept</td></tr>
       <tr><td class="name">Energy</td><td>Shore power kWh, counted continuously by the PZEM modules; the Pi totals it by day, week and month</td><td>The Pi (energy log)</td><td>Continuous counting</td></tr>
       <tr><td class="name">Alerts</td><td>Limit checks evaluated on the Pi as data arrives. Push notifications are sent by the hub when a snapshot arrives; the hub's Pi-offline check runs every 5 minutes against a 15 minute threshold</td><td>The Pi, then the hub</td><td>As data arrives</td></tr>
-      <tr class="planned"><td class="name">ESP32 sensor nodes (planned)</td><td>Engine room temperature probe; salon and stateroom temperature and humidity</td><td>The Pi, over the boat WiFi</td><td>Planned</td></tr>
+      <tr><td class="name">ESP32 helm sensor node, queen-bee-helm</td><td>Four DS18B20 temperature probes (freezer, galley, master stateroom, fridge) and a BME280 for salon temperature, humidity and pressure; detail in the helm sensor node card below</td><td>The Pi, over the boat WiFi (192.168.33.22; the collector reads the node's events stream)</td><td>Read every 30 seconds</td></tr>
+      <tr class="planned"><td class="name">ESP32 locker sensor node (planned)</td><td>Six DS18B20 probes: battery locker, port engine, starboard engine, generator, engine room air, second stateroom</td><td>The Pi, over the boat WiFi</td><td>Planned: not installed, no address assigned yet</td></tr>
       <tr class="planned"><td class="name">ESP32 bilge nodes (planned)</td><td>Bilge pump run sensing on the pump's own power feed, and a high-water float switch set above the pump's own float switch; one node for the engine room bilge and one for the forward bilge</td><td>The Pi, over the boat WiFi</td><td>Planned: every pump run reported; high water reported at once</td></tr>
       <tr class="planned"><td class="name">PZEM-004T shore power monitors (planned)</td><td>Per-leg shore volts, amps, watts and kWh, one module per leg, read by the salon ESP32</td><td>The Pi, through the salon ESP32</td><td>Planned</td></tr>
         </tbody>
@@ -263,7 +264,7 @@
   <div class="grid" style="margin-top:12px">
     <div class="card wide">
       <h3>READINGS, EXPLAINED</h3>
-      <p class="doc-p">The dashboard pages show data, labels, and controls only; the explanations live here. Tank levels are demo values until the phase 2 tank sensors are fitted, when live readings replace them with no page change. Engine and generator gauges are likewise demo until the phase 3 sensors publish. Shore power comes from two PZEM-004T modules on the salon ESP32, one per leg; until they publish, the card and its history chart are demo. Cabin temperature and humidity history charts are demo series (salon and stateroom near 73 &deg;F, humidity 45 to 55 percent) until the ESP32 sensor nodes publish a real history.</p>
+      <p class="doc-p">The dashboard pages show data, labels, and controls only; the explanations live here. Tank levels are demo values until the phase 2 tank sensors are fitted, when live readings replace them with no page change. Engine and generator gauges are likewise demo until the phase 3 sensors publish. Shore power comes from two PZEM-004T modules on the salon ESP32, one per leg; until they publish, the card and its history chart are demo. Cabin temperatures and humidity come from the helm sensor node described below, and the Pi records them every 5 minutes into a 24 hour history that the cabin conditions chart draws without a demo badge; on a live page the chart stays hidden until the first real samples accumulate.</p>
       <p class="doc-p">Weather comes from Open-Meteo at the boat's GPS position, refreshed every 30 minutes; the hub can also relay it to the Pi when the marina network blocks the Pi's own lookups. Tides are the NOAA prediction for Broad Creek, with the curve interpolated between high and low waters; the time and height printed at each peak and valley are the predicted high and low waters. Time to discharge comes from the battery monitor's own time-to-go when the Cerbo publishes one; otherwise it is an estimate from the state of charge, the bank capacity, and the average load over the last 30 minutes. The battery history samples every 5 minutes; the 7-day view rolls each day up to its minimum, maximum, and average house voltage and its lowest state of charge.</p>
       <p class="doc-p">Bilge readings are demo until the bilge nodes publish. Each zone, engine room and forward, shows whether its pump is running, how many times it has run today and in the last 24 hours, and when it last ran and for how long. The pump is sensed on its own power feed, downstream of its float switch, so a counted run is the pump itself turning over. The high-water reading comes from a second float switch mounted above the pump's own float: it trips only when the pump is not keeping up, and it raises an alarm and a push notification at once. A pump that starts running more often is usually the first sign of a slow leak, so the bilge pump cycle limit raises a softer alert when one zone's pump runs more than the limit in an hour.</p>
       <p class="doc-p">AIS targets come from the Quark A051T; range and bearing are measured from Queen Bee. Queen Bee herself is excluded: the collector learns her MMSI from her own-ship reports on the feed, with a position-and-name fallback. Tapping a target shows CPA and TCPA computed from both vessels' positions, speeds, and courses; they appear only while both vessels are moving. The anchor plot shows the boat's track against the anchor circle while the watch is armed, and the boat-moved watch latches its rest point after the boat sits still for 15 minutes. Alert limits set to blank are off, with one exception: the bilge pump cycle limit runs at 6 runs an hour until the setting is saved with a number or saved blank to turn it off. The Pi checks the limits against live sensor data only. Camera feeds arrive as RTSP streams from docker-wyze-bridge running on the Pi.</p>
@@ -291,9 +292,11 @@
       <tr><td class="name">Cerbo GX, WiFi</td><td class="addr">192.168.33.13</td></tr>
       <tr><td class="name">Cerbo GX, Ethernet</td><td class="addr">192.168.33.14</td></tr>
       <tr><td class="name">Raspberry Pi 5, qbeepi (static)</td><td class="addr">192.168.33.15</td></tr>
+      <tr><td class="name">ESP32 helm sensor node, queen-bee-helm (static)</td><td class="addr">192.168.33.22</td></tr>
       <tr><td class="name">Wyze cameras (static)</td><td class="addr">192.168.33.150 to .155</td></tr>
       <tr><td class="name">DHCP pool, visiting devices</td><td class="addr">192.168.33.150 to .200</td></tr>
       <tr><td class="name">Boat WiFi networks</td><td class="addr">QueenBee2 &middot; QueenBee2_5G</td></tr>
+      <tr class="planned"><td class="name">ESP32 locker sensor node (planned, not installed)</td><td class="addr">Not assigned yet</td></tr>
         </tbody>
       </table>
       <div style="margin-top:14px">
@@ -318,6 +321,25 @@
         <div class="pw-msg" id="pwMsg"></div>
         <div class="foot-note">THE PASSWORDS ARE STORED ON THE HUB, NEVER IN THIS PAGE &middot; SHOWING THEM ASKS FOR THE SITE PASSWORD AGAIN AND HIDES THEM AFTER 60 SECONDS</div>
       </div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>HELM SENSOR NODE</h3>
+      <p class="doc-p">An ESP32 at the lower helm, hostname queen-bee-helm, on the boat WiFi (QueenBee2) at the static address 192.168.33.22. The node serves its own page at http://192.168.33.22 on the boat network. The Pi collector reads the node's events stream every 30 seconds; that is where the Monitor page's temperatures come from.</p>
+      <table class="doc-table">
+        <thead><tr><th>SENSOR</th><th>LOCATION</th><th>READS</th></tr></thead>
+        <tbody>
+      <tr><td class="name">Probe 1, DS18B20</td><td>Freezer</td><td>Temperature</td></tr>
+      <tr><td class="name">Probe 2, DS18B20</td><td>Galley</td><td>Temperature</td></tr>
+      <tr><td class="name">Probe 3, DS18B20</td><td>Master Stateroom</td><td>Temperature</td></tr>
+      <tr><td class="name">Probe 4, DS18B20</td><td>Fridge</td><td>Temperature</td></tr>
+      <tr><td class="name">BME280</td><td>Salon</td><td>Temperature, humidity, pressure</td></tr>
+        </tbody>
+      </table>
+      <p class="doc-p" style="margin-top:10px">The four probes share the node's one-wire bus (GPIO4). The BME280 sits on the node's I2C bus at address 0x76 and reports pressure already converted to inHg.</p>
+      <p class="doc-p" style="margin-top:10px">A second ESP32, the locker node, is planned but not installed yet, and has no address assigned. It will carry six more DS18B20 probes: battery locker, port engine, starboard engine, generator, engine room air, and second stateroom. Its engine room air probe is the reading the ENGINE ROOM thermometer card waits on.</p>
     </div>
   </div>
 

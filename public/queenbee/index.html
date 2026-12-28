@@ -186,6 +186,7 @@
   .doc-table td{padding:8px; border-bottom:1px solid #12293d; vertical-align:top; line-height:1.45;}
   .doc-table td.name{font-weight:700; white-space:nowrap;}
   .doc-table td.addr{font-weight:700; white-space:nowrap; color:var(--cyan);}
+  .doc-table tr.planned td{color:var(--muted);}
   .doc-p{font-size:13.5px; line-height:1.6;}
   .pw-row{display:flex; align-items:center; gap:12px; flex-wrap:wrap;}
   .pw-lab{font-size:11px; letter-spacing:1.5px; color:var(--muted); font-weight:700;}
@@ -686,7 +687,9 @@
           <tr><td class="name">Cerbo GX, WiFi</td><td class="addr">192.168.33.13</td></tr>
           <tr><td class="name">Cerbo GX, Ethernet</td><td class="addr">192.168.33.14</td></tr>
           <tr><td class="name">Raspberry Pi 5, qbeepi (static)</td><td class="addr">192.168.33.15</td></tr>
+          <tr><td class="name">ESP32 helm sensor node, queen-bee-helm (static)</td><td class="addr">192.168.33.22</td></tr>
           <tr><td class="name">Wyze cameras (static)</td><td class="addr">192.168.33.150 to .155</td></tr>
+          <tr class="planned"><td class="name">ESP32 locker sensor node (planned, not installed)</td><td class="addr">Not assigned yet</td></tr>
           <tr><td class="name">DHCP pool, visiting devices</td><td class="addr">192.168.33.150 to .200</td></tr>
           <tr><td class="name">Boat WiFi networks</td><td class="addr">QueenBee2 &middot; QueenBee2_5G</td></tr>
           </tbody>
@@ -716,11 +719,30 @@
           <tr><td class="name">MikroTik router</td><td>The boat LAN and the marina WiFi uplink; DHCP pool .150 to .200</td><td>Every device aboard</td><td>Always on</td></tr>
           <tr><td class="name">WavLink access point</td><td>The boat WiFi networks QueenBee2 and QueenBee2_5G</td><td>Crew and guests aboard</td><td>Always on</td></tr>
           <tr><td class="name">Wyze cameras</td><td>Camera streams through the wyze-bridge on this Pi (port 5080)</td><td>This dashboard</td><td>Streams on request</td></tr>
+          <tr><td class="name">ESP32 helm sensor node, queen-bee-helm</td><td>Four DS18B20 temperature probes (freezer, galley, master stateroom, fridge) and a BME280 for salon temperature, humidity and pressure; detail in the helm sensor node card below</td><td>The Pi, over the boat WiFi (192.168.33.22; the collector reads the node's events stream)</td><td>Read every 30 seconds</td></tr>
           <tr><td class="name">ESP32 bilge nodes</td><td>Bilge pump runs (sensed on the pump's power feed) and the high-water float switch, engine room bilge and forward bilge, one node each</td><td>The Pi, over the boat WiFi</td><td>Every pump run; high water at once</td></tr>
           <tr><td class="name">Weather</td><td>Open-Meteo for the GPS position, including wave height and period</td><td>Fetched by the Pi</td><td>Every 30 minutes</td></tr>
           <tr><td class="name">Tides</td><td>NOAA Broad Creek predictions</td><td>Fetched and cached by the Pi</td><td>Fetched by the Pi</td></tr>
           </tbody>
         </table>
+      </div>
+    </div>
+    <div class="grid" style="margin-top:12px">
+      <div class="card wide">
+        <h3>HELM SENSOR NODE</h3>
+        <p class="doc-p">An ESP32 at the lower helm, hostname queen-bee-helm, on the boat WiFi (QueenBee2) at the static address 192.168.33.22. The node serves its own page at http://192.168.33.22 on the boat network. The Pi collector reads the node's events stream every 30 seconds; that is where the Monitor page's temperatures come from.</p>
+        <table class="doc-table">
+          <thead><tr><th>SENSOR</th><th>LOCATION</th><th>READS</th></tr></thead>
+          <tbody>
+          <tr><td class="name">Probe 1, DS18B20</td><td>Freezer</td><td>Temperature</td></tr>
+          <tr><td class="name">Probe 2, DS18B20</td><td>Galley</td><td>Temperature</td></tr>
+          <tr><td class="name">Probe 3, DS18B20</td><td>Master Stateroom</td><td>Temperature</td></tr>
+          <tr><td class="name">Probe 4, DS18B20</td><td>Fridge</td><td>Temperature</td></tr>
+          <tr><td class="name">BME280</td><td>Salon</td><td>Temperature, humidity, pressure</td></tr>
+          </tbody>
+        </table>
+        <p class="doc-p" style="margin-top:10px">The four probes share the node's one-wire bus (GPIO4). The BME280 sits on the node's I2C bus at address 0x76 and reports pressure already converted to inHg.</p>
+        <p class="doc-p" style="margin-top:10px">A second ESP32, the locker node, is planned but not installed yet, and has no address assigned. It will carry six more DS18B20 probes: battery locker, port engine, starboard engine, generator, engine room air, and second stateroom. Its engine room air probe is the reading the ENGINE ROOM thermometer card waits on.</p>
       </div>
     </div>
     <div class="grid" style="margin-top:12px">
