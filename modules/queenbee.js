@@ -519,8 +519,8 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     } catch (e) { console.error('queenbee pushover record failed:', e.message); }
   }
   async function notifyPushover(message) {
-    const user = process.env.PUSHOVER_USER_KEY;
-    const token = process.env.PUSHOVER_API_TOKEN;
+    const user = (process.env.PUSHOVER_USER_KEY || '').trim();
+    const token = (process.env.PUSHOVER_API_TOKEN || '').trim();
     if (!user || !token) return false;
     let rec;
     try {
@@ -560,7 +560,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     if (pushoverBootTested) return;
     pushoverBootTested = true;
     if (disablePushTimer) return;
-    if (!process.env.PUSHOVER_USER_KEY || !process.env.PUSHOVER_API_TOKEN) return;
+    if (!(process.env.PUSHOVER_USER_KEY || '').trim() || !(process.env.PUSHOVER_API_TOKEN || '').trim()) return;
     await notifyPushover('Queen Bee hub test: Pushover is connected.');
   }
 
