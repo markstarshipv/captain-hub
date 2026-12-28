@@ -64,6 +64,12 @@
   .temp .lab{font-size:10px; letter-spacing:2px; color:var(--muted); font-weight:700;}
   .temp .val{font-size:23px; font-weight:800;}
   .temp .rh{margin-left:auto; font-size:11.5px; color:var(--muted);}
+  .trows{margin-top:6px;}
+  .trows .trow{display:flex; align-items:baseline; gap:10px; padding:5px 0;
+    border-bottom:1px solid var(--border);}
+  .trows .trow:last-child{border-bottom:none;}
+  .trows .tlab{font-size:10.5px; letter-spacing:2px; color:var(--muted); font-weight:700;}
+  .trows .tval{margin-left:auto; font-size:17px; font-weight:800;}
   .wide{grid-column:1 / -1;}
   .tide-head{display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; margin-top:8px;}
   .tide-head .h{font-size:22px; font-weight:800;}
@@ -447,6 +453,21 @@
     <div class="card temp"><div><div class="lab">SALON</div><div class="val" id="tSalon">&ndash;</div></div>
       <div class="rh" id="rhSalon"></div></div>
     <div class="card temp"><div><div class="lab">STATEROOM</div><div class="val" id="tState">&ndash;</div></div></div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide" id="helmTempsCard">
+      <h3 style="margin:0">TEMPERATURES</h3>
+      <div class="trows">
+        <div class="trow"><span class="tlab">PROBE 1</span><span class="tval" id="tp1">&ndash;</span></div>
+        <div class="trow"><span class="tlab">PROBE 2</span><span class="tval" id="tp2">&ndash;</span></div>
+        <div class="trow"><span class="tlab">PROBE 3</span><span class="tval" id="tp3">&ndash;</span></div>
+        <div class="trow"><span class="tlab">PROBE 4</span><span class="tval" id="tp4">&ndash;</span></div>
+        <div class="trow"><span class="tlab">SALON TEMPERATURE</span><span class="tval" id="tSalonT">&ndash;</span></div>
+        <div class="trow"><span class="tlab">SALON HUMIDITY</span><span class="tval" id="tSalonRh">&ndash;</span></div>
+        <div class="trow"><span class="tlab">SALON PRESSURE</span><span class="tval" id="tSalonP">&ndash;</span></div>
+      </div>
+    </div>
   </div>
 
   <div class="grid" style="margin-top:12px">
@@ -1471,6 +1492,27 @@ function renderTemps(s){
   $('rhSalon').textContent = typeof t.salonRh === 'number' ? Math.round(t.salonRh) + '% RH' : '';
 }
 
+function renderHelmTemps(s){
+  const t = s.temps || {};
+  let stale = t.stale === true;
+  if (!stale && t.fetchedAt){
+    const at = Date.parse(t.fetchedAt);
+    if (!isNaN(at) && Date.now() - at > 180000) stale = true;
+  }
+  const put = (id, v, fmt) => {
+    const el = $(id);
+    if (el) el.textContent = (!stale && typeof v === 'number') ? fmt(v) : '–';
+  };
+  const tf = v => Math.round(v) + '°F';
+  put('tp1', t.probe1, tf);
+  put('tp2', t.probe2, tf);
+  put('tp3', t.probe3, tf);
+  put('tp4', t.probe4, tf);
+  put('tSalonT', t.salon_temp, tf);
+  put('tSalonRh', t.salon_humidity, v => Math.round(v) + '%');
+  put('tSalonP', t.salon_pressure, v => v.toFixed(1) + ' hPa');
+}
+
 function renderTanks(s){
   const m = tanksModel(s);
   $('tanksBadge').style.display = m.demo ? '' : 'none';
@@ -2306,6 +2348,7 @@ async function load(){
     renderGauges(s);
     renderBatteryDetail(s);
     renderTemps(s);
+    renderHelmTemps(s);
     renderTempHist(s);
     renderTanks(s);
     renderEngines(s);
