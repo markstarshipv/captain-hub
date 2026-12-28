@@ -1723,6 +1723,7 @@ function historyBuckets(hist, bucketMin){
     .filter(p => p && !isNaN(Date.parse(p.t)))
     .map(p => ({ ms: Date.parse(p.t),
       amps: typeof p.amps === 'number' ? p.amps : null,
+      load: typeof p.loadAmps === 'number' ? p.loadAmps : null,
       soc: typeof p.soc === 'number' ? p.soc : null }))
     .sort((a, b) => a.ms - b.ms);
   const byStart = new Map();
@@ -1732,7 +1733,8 @@ function historyBuckets(hist, bucketMin){
     const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(),
       Math.floor(startMin / 60), startMin % 60).getTime();
     let b = byStart.get(start);
-    if (!b){ b = { start, ampSum: 0, ampCount: 0, socMin: null, socMax: null, ah: 0 }; byStart.set(start, b); }
+    if (!b){ b = { start, ampSum: 0, ampCount: 0, loadSum: 0, loadCount: 0, socMin: null, socMax: null, ah: 0 }; byStart.set(start, b); }
+    if (p.load != null){ b.loadSum += p.load; b.loadCount++; }
     if (p.amps != null){
       // Each sample stands for the stretch until the next one (the
       // ring samples every 5 minutes; a gap over 10 minutes is an
@@ -1750,50 +1752,56 @@ function historyBuckets(hist, bucketMin){
   return [...byStart.values()]
     .map(b => ({ start: b.start,
       avgAmps: b.ampCount ? b.ampSum / b.ampCount : null,
+      avgLoad: b.loadCount ? b.loadSum / b.loadCount : null,
       socMin: b.socMin, socMax: b.socMax, ah: b.ah }))
     .sort((a, b) => b.start - a.start);
 }
-/* ---------- battery history bars: bucket averages on the chart ----
+/* ---------- battery history bars: house load on the chart ------
    The most recent 8 hours of buckets from historyBuckets (the same
-   math the breakdown table prints), drawn as bars around a zero
-   line: charging above in green, discharging below in cyan, the
-   signed average printed on each bar and its start time under it.
-   Slots with no samples in the window stay empty, so a gap in the
-   record shows as a gap on the chart. */
+   math the breakdown table prints), drawn as bars of HOUSE LOAD:
+   each bar is the bucket's average loadAmps, the draw the battery
+   series cannot show on shore power, where the charger feeds the
+   loads directly and the battery current idles near zero. Load is
+   consumption, so the bars rise from a zero line at the bottom in
+   cyan, auto-scaled to the largest bucket average in view with a
+   5 A minimum full scale, the average printed on each bar and its
+   start time under it. Buckets whose samples carry no load figure
+   (written before loadAmps existed) stay empty, like any other gap
+   in the record. */
 function historyBarsModel(hist, bucketMin, W, H){
   const rows = historyBuckets(hist, bucketMin);
   if (!rows.length) return null;
   const count = Math.max(1, Math.round(480 / bucketMin));
   const step = bucketMin * 60000;
   const winStart = rows[0].start - (count - 1) * step;
-  const byStart = new Map(rows.map(r => [r.start, r.avgAmps]));
-  let maxAbs = 0;
+  const byStart = new Map(rows.map(r => [r.start, r.avgLoad]));
+  let maxVal = 0;
   for (let i = 0; i < count; i++){
     const v = byStart.get(winStart + i * step);
-    if (typeof v === 'number') maxAbs = Math.max(maxAbs, Math.abs(v));
+    if (typeof v === 'number') maxVal = Math.max(maxVal, v);
   }
-  const scale = Math.max(maxAbs, 5);
+  const scale = Math.max(maxVal, 5);
   const top = 16, bottom = H - 26;
-  const zeroY = Math.round((top + bottom) / 2);
-  const half = (bottom - top) / 2;
+  const zeroY = bottom;
+  const span = bottom - top;
   const slot = W / count;
   const bw = Math.min(slot * 0.62, 46);
   const bars = [];
   for (let i = 0; i < count; i++){
     const start = winStart + i * step;
-    const v = byStart.has(start) ? byStart.get(start) : null;
+    const raw = byStart.has(start) ? byStart.get(start) : null;
+    const v = typeof raw === 'number' ? Math.max(0, raw) : null;
     const cx = slot * (i + 0.5);
     const bar = { cx: +cx.toFixed(1), x: +(cx - bw / 2).toFixed(1),
-      w: +bw.toFixed(1), start, avgAmps: v, y: zeroY, h: 0,
+      w: +bw.toFixed(1), start, avgLoad: v, y: zeroY, h: 0,
       valY: zeroY - 5, label: null, color: '#38c6da',
       time: fmtClock(new Date(start)) };
-    if (typeof v === 'number'){
-      const h = Math.max(2, Math.abs(v) / scale * half);
+    if (v != null){
+      const h = v > 0 ? Math.max(2, v / scale * span) : 0;
       bar.h = +h.toFixed(1);
-      bar.label = (v >= 0 ? '+' : '') + v.toFixed(1);
-      bar.color = v >= 0 ? '#3ddc84' : '#38c6da';
-      if (v >= 0){ bar.y = +(zeroY - h).toFixed(1); bar.valY = +(zeroY - h - 4).toFixed(1); }
-      else bar.valY = +(zeroY + h + 11).toFixed(1);
+      bar.y = +(zeroY - h).toFixed(1);
+      bar.valY = +(zeroY - h - 4).toFixed(1);
+      bar.label = v.toFixed(1);
     }
     bars.push(bar);
   }
@@ -1858,7 +1866,7 @@ function renderHistory(s){
     return;
   }
   if (barsMode){
-    if (legend) legend.innerHTML = '<span style="color:var(--green)">&#9644; CHARGING</span> &middot; <span style="color:var(--cyan)">&#9644; DISCHARGING</span>';
+    if (legend) legend.innerHTML = '<span style="color:var(--cyan)">&#9644; HOUSE LOAD</span>';
     const model = historyBarsModel(s.history, histBucketMin, 600, 170);
     if (!model){
       svg.innerHTML = '';
@@ -1874,7 +1882,7 @@ function renderHistory(s){
     svg.innerHTML =
       `<line x1="0" y1="${model.zeroY}" x2="600" y2="${model.zeroY}" stroke="#2a5a7a" stroke-width="1"/>` +
       model.bars.map(bar =>
-        (bar.avgAmps == null ? '' :
+        (bar.avgLoad == null ? '' :
           `<rect x="${bar.x}" y="${bar.y}" width="${bar.w}" height="${bar.h}" rx="2" fill="${bar.color}"/>` +
           `<text x="${bar.cx}" y="${bar.valY}" fill="${bar.color}" font-size="10" font-weight="700" text-anchor="middle">${bar.label}</text>`) +
         `<text x="${bar.cx}" y="${model.timeY}" fill="#7fa3b5" font-size="9" text-anchor="middle">${escText(bar.time)}</text>`).join('');
