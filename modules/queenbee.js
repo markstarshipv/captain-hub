@@ -404,7 +404,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     const w = await pushStore.getMeta('watcher');
     const base = { seenEvents: [], active: {}, lastNotified: {},
                    offlineOutstanding: false, offlinePushover: false,
-                   offlineEmail: false, seeded: false };
+                   offlineEmail: false, seeded: false, lastPushover: null };
     return (w && typeof w === 'object') ? Object.assign(base, w) : base;
   }
   async function saveWatcher(w) { await pushStore.setMeta('watcher', w); }
@@ -505,11 +505,24 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   // Pushover delivery for the Pi-offline alert, beside Web Push: the
   // one alert the Pi cannot send itself. Keys live only in the hub's
   // environment (PUSHOVER_USER_KEY / PUSHOVER_API_TOKEN); with either
-  // unset, or on any network failure, the send is skipped silently.
+  // unset the send is skipped. Every real attempt records its outcome
+  // in the watcher state as lastPushover ({ at, ok, detail }: the HTTP
+  // status and, on failure, Pushover's own error text or the network
+  // error), so a silent failure is diagnosable after the fact from
+  // /queenbee/api/view.json instead of vanishing. The key and token
+  // values themselves are never recorded.
+  async function recordPushover(rec) {
+    try {
+      const w = await loadWatcher();
+      w.lastPushover = rec;
+      await saveWatcher(w);
+    } catch (e) { console.error('queenbee pushover record failed:', e.message); }
+  }
   async function notifyPushover(message) {
     const user = process.env.PUSHOVER_USER_KEY;
     const token = process.env.PUSHOVER_API_TOKEN;
     if (!user || !token) return false;
+    let rec;
     try {
       const resp = await fetch('https://api.pushover.net/1/messages.json', {
         method: 'POST',
@@ -517,8 +530,38 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
         body: new URLSearchParams({ token, user, title: 'Queen Bee', message }),
         signal: AbortSignal.timeout(20000),
       });
+      let detail = 'HTTP ' + resp.status;
+      if (!resp.ok) {
+        try {
+          const data = await resp.json();
+          const errs = data && Array.isArray(data.errors) ? data.errors : [];
+          if (errs.length) detail += ': ' + errs.join('; ');
+        } catch (e) { /* failure body was not JSON; status alone stands */ }
+      }
+      rec = { at: new Date(now()).toISOString(), ok: !!resp.ok,
+              detail: detail.slice(0, 200) };
+      await recordPushover(rec);
       return resp.ok;
-    } catch (e) { return false; }
+    } catch (e) {
+      rec = { at: new Date(now()).toISOString(), ok: false,
+              detail: String((e && e.message) || e).slice(0, 200) };
+      await recordPushover(rec);
+      return false;
+    }
+  }
+
+  // One-shot Pushover connectivity test per process start: proves the
+  // hub's keys work (or records exactly why not) without waiting for
+  // a real offline episode. The in-memory flag caps it at one send
+  // per boot no matter how often stale checks run; tests, which pass
+  // disablePushTimer, never fire it.
+  let pushoverBootTested = false;
+  async function pushoverBootTest() {
+    if (pushoverBootTested) return;
+    pushoverBootTested = true;
+    if (disablePushTimer) return;
+    if (!process.env.PUSHOVER_USER_KEY || !process.env.PUSHOVER_API_TOKEN) return;
+    await notifyPushover('Queen Bee hub test: Pushover is connected.');
   }
 
   // ---- alert email --------------------------------------------------
@@ -613,7 +656,14 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
       ].join('\n'));
       if (sent) { w.offlineEmail = true; fired = true; }
     }
-    if (fired) await saveWatcher(w);
+    if (fired) {
+      // notifyPushover persisted its own outcome in the watcher state
+      // while this copy was in flight; keep that record rather than
+      // overwriting it with the older value this copy still holds.
+      const cur = await loadWatcher();
+      w.lastPushover = cur.lastPushover;
+      await saveWatcher(w);
+    }
     return fired;
   }
   let staleTimer = null;
@@ -664,6 +714,9 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     }
   }
   const ready = init();
+  // One Pushover connectivity test per process start, once storage is
+  // up; its outcome lands in the watcher state as lastPushover.
+  ready.then(() => { pushoverBootTest().catch(() => {}); }, () => {});
 
   function saveFile() { fs.writeFileSync(dataFile, JSON.stringify(fileRows, null, 2)); }
 
@@ -977,13 +1030,16 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
       const link = await shareByToken(req.query.t);
       if (!link) return res.status(403).json({ error: 'Forbidden' });
       const row = await latest();
-      if (!row) return res.json({ receivedAt: null, ageSeconds: null, snapshot: null });
+      const w = await loadWatcher();
+      const lastPushover = w.lastPushover || null;
+      if (!row) return res.json({ receivedAt: null, ageSeconds: null, snapshot: null,
+        lastPushover });
       const snapshot = link.hideLocation
         ? sanitizeSnapshot(row.snapshot, link.expiresAt >= SHARE_PERMANENT_AFTER)
         : row.snapshot;
       res.json({ receivedAt: row.receivedAt,
         ageSeconds: Math.max(0, Math.round((Date.now() - new Date(row.receivedAt).getTime()) / 1000)),
-        snapshot,
+        snapshot, lastPushover,
         hideLocation: !!link.hideLocation,
         locationLabel: link.hideLocation ? SHARE_AREA_LABEL : null });
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -1051,12 +1107,15 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     try {
       await ready;
       const row = await latest();
+      const w = await loadWatcher();
+      const lastPushover = w.lastPushover || null;
       if (!row) return res.json({ receivedAt: null, ageSeconds: null, snapshot: null,
+        lastPushover,
         refreshPending: refreshPending(), commandPending: currentCommand() !== null });
       res.json({
         receivedAt: row.receivedAt,
         ageSeconds: Math.max(0, Math.round((Date.now() - new Date(row.receivedAt).getTime()) / 1000)),
-        snapshot: row.snapshot,
+        snapshot: row.snapshot, lastPushover,
         refreshPending: refreshPending(),
         commandPending: currentCommand() !== null,
       });
@@ -1314,7 +1373,7 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));
 
-  return { router, _push: { evaluateUpdate, checkStale, notifyAll, notifyPushover, sendAlertEmail, pushStore, ensureVapid },
+  return { router, _push: { evaluateUpdate, checkStale, notifyAll, notifyPushover, pushoverBootTest, sendAlertEmail, pushStore, ensureVapid },
            _share: { active: shareActive },
            _cams: { stillStore },
            _weather: { parseWeather, fetchHubWeather, pendingWeather } };
