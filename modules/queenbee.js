@@ -1082,6 +1082,17 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'queen-bee-helm-power-temp.yaml'));
   });
 
+  // ---- MikroTik WiFi manager script: public, no hub sign-in ----
+  // mikrotik_wifi.py was in the Pi bundle but never landed on the Pi
+  // itself (found Dec 29, 2026, when the 2 p.m. WiFi profile session
+  // could not find it). Served at /queenbee/mikrotik_wifi.py so the
+  // Pi can curl it like the configs above. The script holds no
+  // credentials; passwords are prompted on the Pi at runtime.
+  router.get('/mikrotik_wifi.py', (req, res) => {
+    res.type('text/plain');
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'mikrotik_wifi.py'));
+  });
+
   // ---- Camera patcher script: public, no hub sign-in ----
   // The single patch_cameras.py from the Queen Bee camera add-on,
   // served at /queenbee/patch_cameras.py for the same reason as the
