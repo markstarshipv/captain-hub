@@ -59,11 +59,28 @@ i2c:
   scan: true
 
 uart:
+  id: pzem_uart
   rx_pin: GPIO16
   tx_pin: GPIO17
   baud_rate: 9600
 
 modbus:
+
+# One-time address setter (Mark's plan, Dec 29, 2026): with ONLY the
+# first meter wired to the bus and its AC side powered, press this
+# button on the node's web page once. It sends the Modbus command
+# F8 06 00 02 00 02 BD A2 (general address F8, write register 2 with
+# the value 2), which makes that meter address 2. Then wire the
+# second meter (still address 1, as shipped) onto the same bus and
+# both legs read. Never press it with both meters connected: the
+# general address makes every meter on the bus obey.
+button:
+  - platform: template
+    name: "Set Meter Address 2"
+    on_press:
+      - uart.write:
+          id: pzem_uart
+          data: [0xF8, 0x06, 0x00, 0x02, 0x00, 0x02, 0xBD, 0xA2]
 
 sensor:
   - platform: dallas_temp
