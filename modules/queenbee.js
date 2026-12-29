@@ -1369,6 +1369,9 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
 
   router.get('/alerts', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'alerts.html')));
   router.get('/system', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'system.html')));
+  router.get('/trips', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'trips.html')));
+  router.get('/tv', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'tv.html')));
+  router.get('/tv-anchor', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'tv-anchor.html')));
   router.get('/docs', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'docs.html')));
   router.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'index.html')));
   router.use(express.static(path.join(__dirname, '..', 'public', 'queenbee')));

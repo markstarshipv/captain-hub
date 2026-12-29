@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Queen Bee - Trip Log</title>
+<style>
+  :root{
+    --bg:#081420; --panel:#0d2133; --panel2:#0a1a29; --border:#1c3d57;
+    --text:#e9f2f6; --muted:#7fa3b5; --cyan:#38c6da; --green:#3ddc84;
+    --amber:#f0a832; --red:#ff6b5e; --gold:#c9a86a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--bg); color:var(--text);
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh; padding:14px;}
+  .wrap{max-width:1060px; margin:0 auto;}
+
+  /* ---------- header ---------- */
+  header{display:flex; align-items:center; gap:12px; padding:6px 2px 10px;}
+  .logo{height:66px; width:auto; display:block;}
+  .subtitle{font-size:10px; letter-spacing:2.5px; color:var(--muted); margin-top:5px; font-weight:700;}
+  .spacer{flex:1;}
+  .pill{font-size:10px; letter-spacing:1.5px; padding:6px 12px; border-radius:20px;
+    border:1px solid #6b5518; color:var(--amber); background:#241c08; font-weight:700;}
+  .pill.live{border-color:#1e5c3a; color:var(--green); background:#0a2417;}
+
+  /* ---------- cross-page tabs ---------- */
+  nav.pagetabs{display:flex; gap:8px; margin:2px 0 14px; flex-wrap:wrap;}
+  nav.pagetabs a{flex:1; min-width:100px; padding:11px 8px; border-radius:9px;
+    background:var(--panel2); color:var(--muted); border:1px solid var(--border);
+    font-size:12px; letter-spacing:2px; font-weight:700; text-align:center;
+    text-decoration:none;}
+  nav.pagetabs a.active{background:#123c2a; color:#dff7e9; border-color:#1e5c3a;}
+
+  /* ---------- cards & grid ---------- */
+  .grid{display:grid; gap:12px; grid-template-columns:repeat(3,1fr);}
+  .grid2{display:grid; gap:12px; grid-template-columns:repeat(2,1fr);}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:14px; padding:16px;}
+  .card h3{font-size:10.5px; letter-spacing:2px; color:var(--muted);
+    font-weight:700; margin-bottom:6px;}
+  .big{font-size:40px; font-weight:800; letter-spacing:.5px;}
+  .unit{font-size:19px; color:var(--muted); font-weight:600;}
+  .sub{font-size:12.5px; color:var(--muted); margin-top:5px; line-height:1.55;}
+  .sub b{color:var(--text); font-weight:600;}
+  .wide{grid-column:1 / -1;}
+  .foot-note{font-size:10px; letter-spacing:1.5px; color:var(--muted); margin-top:6px;}
+  .stale{color:var(--amber) !important;}
+  .state{display:inline-block; font-size:11px; letter-spacing:2px; font-weight:800;
+    padding:6px 14px; border-radius:16px; border:1px solid var(--border);
+    color:var(--muted); background:var(--panel2);}
+  .state.go{color:#0a2417; background:var(--green); border-color:#1e5c3a;}
+  .state.anchor{color:#08222b; background:var(--cyan); border-color:#1c5c6b;}
+
+  /* ---------- stat rows ---------- */
+  .trows{margin-top:6px;}
+  .trows .trow{display:flex; align-items:baseline; gap:10px; padding:5px 0;
+    border-bottom:1px solid var(--border);}
+  .trows .trow:last-child{border-bottom:none;}
+  .trows .tlab{font-size:10.5px; letter-spacing:2px; color:var(--muted); font-weight:700;}
+  .trows .tval{margin-left:auto; font-size:17px; font-weight:800; text-align:right;}
+
+  /* ---------- recent trips list ---------- */
+  .trip-row{display:flex; align-items:baseline; gap:12px; padding:10px 0;
+    border-bottom:1px solid var(--border); flex-wrap:wrap;}
+  .trip-row:last-child{border-bottom:none;}
+  .trip-name{font-size:17px; font-weight:800; flex:1; min-width:180px;}
+  .trip-meta{font-size:12.5px; color:var(--muted); letter-spacing:.5px;}
+  .trip-meta b{color:var(--text); font-weight:700;}
+  .empty{font-size:13px; color:var(--muted); padding:10px 0; line-height:1.6;}
+
+  @media (max-width:760px){
+    .grid{grid-template-columns:1fr;}
+    .grid2{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <img class="logo" src="logo.png" alt="Queen Bee 2">
+      <p class="subtitle">TRIP LOG &middot; AUTOMATIC FROM GPS</p>
+    </div>
+    <div class="spacer"></div>
+    <div class="pill" id="modePill">WAITING FOR DATA</div>
+  </header>
+
+  <nav class="pagetabs">
+    <a href="index.html">MONITOR</a>
+    <a href="alerts.html">ALERTS</a>
+    <a href="system.html">SYSTEM</a>
+    <a class="active" href="trips.html">TRIPS</a>
+    <a href="index.html#docs">DOCS</a>
+  </nav>
+
+  <div class="grid">
+    <div class="card"><h3>NOW &middot; SPEED OVER GROUND</h3>
+      <div class="big"><span id="nowSog">&ndash;</span> <span class="unit">kn</span></div>
+      <div class="sub" id="nowCourse">&ndash;</div>
+      <div style="margin-top:10px"><span class="state" id="nowState">NO DATA</span></div>
+    </div>
+    <div class="card"><h3>POSITION</h3>
+      <div class="big" style="font-size:27px; line-height:1.25" id="nowPos">&ndash;</div>
+      <div class="sub" id="nowDepth">&ndash;</div>
+    </div>
+    <div class="card"><h3>LOG TOTALS</h3>
+      <div class="trows">
+        <div class="trow"><span class="tlab">TOTAL DISTANCE</span><span class="tval" id="logTotalNm">&ndash;</span></div>
+        <div class="trow"><span class="tlab">TRIPS LOGGED</span><span class="tval" id="logTrips">&ndash;</span></div>
+        <div class="trow"><span class="tlab">LONGEST TRIP</span><span class="tval" id="logLongest">&ndash;</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:12px">
+    <div class="card wide"><h3>CURRENT TRIP</h3>
+      <div id="curBody"><div class="empty">No trip in progress. A trip opens on its own once
+        Queen Bee is underway and clear of the marina, and it closes into the log
+        when she is back home and settled.</div></div>
+      <div class="foot-note">DISTANCE IS INTEGRATED FROM GPS &middot; A TRIP IS NAMED FOR ITS FURTHEST POINT FROM PALMETTO BAY MARINA</div>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:12px">
+    <div class="card wide"><h3>RECENT TRIPS</h3>
+      <div id="recentBody"><div class="empty">No trips logged yet.</div></div>
+    </div>
+  </div>
+
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+function escText(v){
+  return String(v == null ? '' : v).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function compass(deg){
+  if (typeof deg !== 'number' || !isFinite(deg)) return '';
+  const pts = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  return pts[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+}
+function fmtDayTime(iso){
+  const d = new Date(iso);
+  if (isNaN(d)) return '–';
+  const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
+  let h = d.getHours();
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return mon + ' ' + d.getDate() + ', ' + h + ':' +
+    String(d.getMinutes()).padStart(2, '0') + ' ' + ap;
+}
+function fmtElapsed(ms){
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 60) return min + ' min';
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h < 24) return h + ' h ' + m + ' m';
+  return Math.floor(h / 24) + ' d ' + (h % 24) + ' h';
+}
+function fmtDate(dateStr){
+  const d = new Date(String(dateStr || '') + 'T12:00:00');
+  if (isNaN(d)) return '–';
+  const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
+  return mon + ' ' + d.getDate() + ', ' + d.getFullYear();
+}
+function fmtDurationSec(sec){
+  if (typeof sec !== 'number' || !isFinite(sec)) return '–';
+  return fmtElapsed(sec * 1000);
+}
+function fmtPos(lat, lon){
+  if (typeof lat !== 'number' || typeof lon !== 'number') return '–';
+  const part = (v, width, pos, neg) => {
+    const a = Math.abs(v);
+    let d = Math.floor(a);
+    let m = (a - d) * 60;
+    if (m >= 59.999){ d += 1; m = 0; }
+    return String(d).padStart(width, '0') + '°' + m.toFixed(2).padStart(5, '0') +
+      "'" + (v >= 0 ? pos : neg);
+  };
+  return part(lat, 2, 'N', 'S') + ' ' + part(lon, 3, 'E', 'W');
+}
+function num(v, digits){
+  return (typeof v === 'number' && isFinite(v)) ? v.toFixed(digits) : '–';
+}
+
+/* ---------- renders ---------- */
+function renderNow(s){
+  const g = s.gps || {};
+  $('nowSog').textContent = num(g.sogKn, 1);
+  $('nowCourse').innerHTML = typeof g.cogDeg === 'number'
+    ? 'Course over ground <b>' + String(Math.round(g.cogDeg)).padStart(3, '0') +
+      '° ' + compass(g.cogDeg) + '</b>'
+    : 'Course over ground –';
+  $('nowPos').textContent = fmtPos(g.lat, g.lon);
+  const depthAtMs = s.depthAt ? Date.parse(s.depthAt) : NaN;
+  const depthStale = typeof s.depthFt === 'number' && !isNaN(depthAtMs)
+    && (Date.now() - depthAtMs > 360000);
+  $('nowDepth').innerHTML = typeof s.depthFt === 'number'
+    ? 'Depth <b class="' + (depthStale ? 'stale' : '') + '">' +
+      s.depthFt.toFixed(1) + ' ft</b>' + (depthStale ? ' (last heard)' : '')
+    : 'Depth –';
+  const st = $('nowState');
+  const cur = s.trips && s.trips.current;
+  if (cur){
+    st.textContent = 'UNDERWAY';
+    st.className = 'state go';
+  } else if (s.anchor && s.anchor.armed){
+    st.textContent = 'AT ANCHOR';
+    st.className = 'state anchor';
+  } else if (typeof g.sogKn === 'number' && g.sogKn >= 1){
+    st.textContent = 'UNDERWAY';
+    st.className = 'state go';
+  } else {
+    st.textContent = 'AT DOCK';
+    st.className = 'state';
+  }
+}
+
+function renderCurrent(s){
+  const body = $('curBody');
+  const cur = s.trips && s.trips.current;
+  if (!cur){
+    body.innerHTML = '<div class="empty">No trip in progress. A trip opens on its own once ' +
+      'Queen Bee is underway and clear of the marina, and it closes into the log ' +
+      'when she is back home and settled.</div>';
+    return;
+  }
+  const startedMs = Date.parse(cur.startedAt);
+  const elapsed = isNaN(startedMs) ? '–' : fmtElapsed(Date.now() - startedMs);
+  body.innerHTML = '<div class="trows">' +
+    '<div class="trow"><span class="tlab">STARTED</span><span class="tval">' +
+      escText(fmtDayTime(cur.startedAt)) + '</span></div>' +
+    '<div class="trow"><span class="tlab">TIME UNDERWAY</span><span class="tval">' +
+      escText(elapsed) + '</span></div>' +
+    '<div class="trow"><span class="tlab">DISTANCE</span><span class="tval">' +
+      num(cur.distanceNm, 1) + ' nm</span></div>' +
+    '<div class="trow"><span class="tlab">MAX SPEED</span><span class="tval">' +
+      num(cur.maxKn, 1) + ' kn</span></div>' +
+    '<div class="trow"><span class="tlab">FROM HOME</span><span class="tval">' +
+      num(cur.fromHomeNm, 1) + ' nm</span></div>' +
+    '<div class="trow"><span class="tlab">FURTHEST POINT</span><span class="tval">' +
+      escText(cur.furthestName || '–') +
+      (typeof cur.furthestNm === 'number' ? ' · ' + cur.furthestNm.toFixed(1) + ' nm' : '') +
+      '</span></div></div>';
+}
+
+function renderLog(s){
+  const t = s.trips || {};
+  $('logTotalNm').innerHTML = typeof t.totalNm === 'number'
+    ? t.totalNm.toFixed(1) + ' <span class="unit">nm</span>' : '–';
+  $('logTrips').textContent = typeof t.totalTrips === 'number' ? t.totalTrips : '–';
+  $('logLongest').innerHTML = typeof t.longestNm === 'number'
+    ? t.longestNm.toFixed(1) + ' <span class="unit">nm</span>' : '–';
+}
+
+function renderRecent(s){
+  const body = $('recentBody');
+  const recent = (s.trips && Array.isArray(s.trips.recent)) ? s.trips.recent : [];
+  if (!recent.length){
+    body.innerHTML = '<div class="empty">No trips logged yet.</div>';
+    return;
+  }
+  body.innerHTML = recent.map(r =>
+    '<div class="trip-row"><span class="trip-name">' + escText(r.name || '–') + '</span>' +
+    '<span class="trip-meta">' + escText(fmtDate(r.date)) + '</span>' +
+    '<span class="trip-meta"><b>' + num(r.distanceNm, 1) + ' nm</b></span>' +
+    '<span class="trip-meta">' + escText(fmtDurationSec(r.durationSec)) + '</span>' +
+    '<span class="trip-meta">max <b>' + num(r.maxKn, 1) + ' kn</b></span></div>'
+  ).join('');
+}
+
+function renderAll(s){
+  renderNow(s);
+  renderCurrent(s);
+  renderLog(s);
+  renderRecent(s);
+}
+
+/* ---------- data flow: the Pi state first, the hub snapshot as
+   fallback, exactly like the Monitor page ---------- */
+let sawLive = false;
+function applySnapshot(s){
+  if (!s || typeof s !== 'object') return;
+  sawLive = true;
+  $('modePill').textContent = 'LIVE DATA';
+  $('modePill').classList.add('live');
+  renderAll(s);
+}
+async function pollHub(){
+  try {
+    const r = await fetch('api/latest.json', { credentials: 'same-origin', cache: 'no-store' });
+    if (!r.ok) return;
+    const a = await r.json();
+    if (a && a.snapshot && typeof a.snapshot === 'object') applySnapshot(a.snapshot);
+  } catch (e) { /* no hub snapshot either: keep waiting */ }
+}
+async function pollLive(){
+  try {
+    const r = await fetch('state.json', { cache: 'no-store' });
+    if (!r.ok) return pollHub();
+    applySnapshot(await r.json());
+  } catch (e) { return pollHub(); }
+}
+pollLive();
+setInterval(pollLive, 5000);
+</script>
+</body>
+</html>

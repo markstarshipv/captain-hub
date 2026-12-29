@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Queen Bee - Anchor Display</title>
+<style>
+  :root{
+    --bg:#081420; --panel:#0d2133; --panel2:#0a1a29; --border:#1c3d57;
+    --text:#e9f2f6; --muted:#7fa3b5; --cyan:#38c6da; --green:#3ddc84;
+    --amber:#f0a832; --red:#ff6b5e; --gold:#c9a86a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{background:var(--bg); color:var(--text); overflow:hidden;
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    display:flex; flex-direction:column; padding:2.2vh 2.2vw; gap:1.6vh;}
+
+  /* ---------- header ---------- */
+  header{display:flex; align-items:flex-start; gap:2vw;}
+  .boatname{font-family:Georgia,"Times New Roman",serif; font-size:5.2vh;
+    letter-spacing:.35em; color:var(--gold); font-weight:600; line-height:1;}
+  .boatsub{font-size:1.5vh; letter-spacing:.3em; color:var(--muted);
+    font-weight:700; margin-top:.9vh;}
+  .spacer{flex:1;}
+  .headright{text-align:right;}
+  .clock{font-size:5.2vh; font-weight:800; color:var(--cyan); line-height:1;
+    font-variant-numeric:tabular-nums;}
+  .clock .sec{font-size:2.6vh; color:var(--muted);}
+  .headpos{font-size:1.7vh; color:var(--muted); letter-spacing:.12em; margin-top:.8vh;
+    font-variant-numeric:tabular-nums;}
+  .statepill{align-self:center; font-size:2.4vh; letter-spacing:.25em; font-weight:800;
+    padding:1.1vh 2.4vw; border-radius:2vh; border:2px solid var(--border);
+    color:var(--muted); background:var(--panel2); white-space:nowrap;}
+  .statepill.ok{color:#0a2417; background:var(--green); border-color:#1e5c3a;}
+  .statepill.alarm{color:#fff; background:var(--red); border-color:#7c241c;
+    animation:blink 1s steps(2,start) infinite;}
+  @keyframes blink{50%{opacity:.3;}}
+  .updnote{font-size:1.4vh; color:var(--amber); letter-spacing:.15em; margin-top:.6vh;
+    font-weight:700;}
+
+  /* ---------- main row ---------- */
+  main{flex:1; display:grid; grid-template-columns:23% 1fr 23%; gap:1.4vw; min-height:0;}
+  .panel{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:1.6vh; padding:1.8vh 1.4vw;
+    display:flex; flex-direction:column;}
+  .panel h3{font-size:1.5vh; letter-spacing:.28em; color:var(--muted);
+    font-weight:700; margin-bottom:1vh;}
+  .plotwrap{flex:1; display:flex; align-items:center; justify-content:center; min-height:0;}
+  .plot{height:100%; max-width:100%;}
+  .distbig{text-align:center; margin-top:1vh;}
+  .distbig .v{font-size:6.4vh; font-weight:800; font-variant-numeric:tabular-nums;}
+  .distbig .v small{font-size:2.6vh; color:var(--muted); font-weight:600;}
+  .distbig .lab{font-size:1.5vh; letter-spacing:.3em; color:var(--muted); font-weight:700;}
+  .srow{display:flex; align-items:baseline; gap:1vw; padding:.95vh 0;
+    border-bottom:1px solid var(--border);}
+  .srow:last-child{border-bottom:none;}
+  .slab{font-size:1.45vh; letter-spacing:.22em; color:var(--muted); font-weight:700;}
+  .sval{margin-left:auto; font-size:2.9vh; font-weight:800; text-align:right;
+    font-variant-numeric:tabular-nums;}
+  .sval small{font-size:1.6vh; color:var(--muted); font-weight:600;}
+  .bigcell{margin-bottom:1.8vh;}
+  .bigcell .lab{font-size:1.4vh; letter-spacing:.24em; color:var(--muted); font-weight:700;}
+  .bigcell .v{font-size:4.2vh; font-weight:800; font-variant-numeric:tabular-nums;}
+  .bigcell .v small{font-size:2vh; color:var(--muted); font-weight:600;}
+  .stale{color:var(--amber) !important;}
+
+  /* ---------- bottom strips ---------- */
+  .strips{display:grid; grid-template-columns:1.2fr 1.6fr 1fr; gap:1.4vw;}
+  .stripbox{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:1.6vh; padding:1.4vh 1.4vw;}
+  .stripbox h3{font-size:1.4vh; letter-spacing:.28em; color:var(--muted);
+    font-weight:700; margin-bottom:.8vh;}
+  .cells{display:flex; gap:1.6vw; flex-wrap:wrap;}
+  .cell .lab{font-size:1.25vh; letter-spacing:.2em; color:var(--muted); font-weight:700;}
+  .cell .val{font-size:2.7vh; font-weight:800; font-variant-numeric:tabular-nums;}
+  .cell .val small{font-size:1.5vh; color:var(--muted); font-weight:600;}
+  .lasttrip{font-size:2.5vh; font-weight:800;}
+  .lasttrip small{display:block; font-size:1.5vh; color:var(--muted);
+    font-weight:600; letter-spacing:.08em; margin-top:.3vh;}
+</style>
+</head>
+<body>
+
+  <header>
+    <div>
+      <div class="boatname">QUEEN BEE</div>
+      <div class="boatsub">BAYLINER 3888 &middot; ANCHOR WATCH</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="statepill" id="statePill">ANCHOR WATCH OFF</div>
+    <div class="spacer"></div>
+    <div class="headright">
+      <div class="clock"><span id="clock">--:--</span><span class="sec" id="clockSec"></span></div>
+      <div class="headpos" id="headPos">POSITION &ndash;</div>
+      <div class="updnote" id="updNote" style="display:none"></div>
+    </div>
+  </header>
+
+  <main>
+    <div class="panel">
+      <h3>FROM THE ANCHOR POINT</h3>
+      <div class="distbig">
+        <div class="v" id="distNow">&ndash;</div>
+        <div class="lab">FEET FROM THE ANCHOR POINT</div>
+      </div>
+      <div style="margin-top:auto">
+        <div class="srow"><span class="slab">MAX DISTANCE</span>
+          <span class="sval" id="distMax">&ndash;</span></div>
+        <div class="srow"><span class="slab">ALARM AT</span>
+          <span class="sval" id="distAlarm">&ndash;</span></div>
+        <div class="srow"><span class="slab">TIME AT ANCHOR</span>
+          <span class="sval" id="anchorTime">&ndash;</span></div>
+        <div class="srow"><span class="slab">SPEED</span>
+          <span class="sval" id="anchorSog">&ndash;</span></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>ANCHOR WATCH &middot; BOAT TRACK AROUND THE ANCHOR POINT</h3>
+      <div class="plotwrap">
+        <svg class="plot" id="anchorPlot" viewBox="0 0 440 440" role="img" aria-label="Anchor watch plot"></svg>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>TIDE &middot; BROAD CREEK</h3>
+      <div class="bigcell"><div class="lab">NEXT TIDE</div>
+        <div class="v" id="tideNext">&ndash;</div></div>
+      <div class="bigcell"><div class="lab">HEIGHT NOW</div>
+        <div class="v" id="tideNow">&ndash;</div></div>
+      <h3 style="margin-top:1vh">HOUSE BANK</h3>
+      <div class="bigcell"><div class="lab">STATE OF CHARGE</div>
+        <div class="v" id="bankSoc">&ndash;</div></div>
+      <div class="bigcell"><div class="lab">VOLTS &middot; AMPS</div>
+        <div class="v" id="bankVa">&ndash;</div></div>
+      <div class="bigcell"><div class="lab">WIND</div>
+        <div class="v" id="windVal">&ndash;</div></div>
+    </div>
+  </main>
+
+  <div class="strips">
+    <div class="stripbox"><h3>POWER</h3><div class="cells" id="powerCells"></div></div>
+    <div class="stripbox"><h3>TEMPERATURES</h3><div class="cells" id="tempCells"></div></div>
+    <div class="stripbox"><h3>LAST TRIP</h3><div class="lasttrip" id="lastTrip">&ndash;</div></div>
+  </div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+function escText(v){
+  return String(v == null ? '' : v).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function compass(deg){
+  if (typeof deg !== 'number' || !isFinite(deg)) return '';
+  const pts = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  return pts[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+}
+function fmtPos(lat, lon){
+  if (typeof lat !== 'number' || typeof lon !== 'number') return '–';
+  const part = (v, width, pos, neg) => {
+    const a = Math.abs(v);
+    let d = Math.floor(a);
+    let m = (a - d) * 60;
+    if (m >= 59.999){ d += 1; m = 0; }
+    return String(d).padStart(width, '0') + '°' + m.toFixed(2).padStart(5, '0') +
+      "'" + (v >= 0 ? pos : neg);
+  };
+  return part(lat, 2, 'N', 'S') + '  ' + part(lon, 3, 'E', 'W');
+}
+function fmtElapsed(ms){
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 60) return min + ' <small>min</small>';
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h < 24) return h + ' <small>h</small> ' + m + ' <small>m</small>';
+  return Math.floor(h / 24) + ' <small>d</small> ' + (h % 24) + ' <small>h</small>';
+}
+function fmtClock(d){
+  let h = d.getHours();
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return h + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + ap;
+}
+function isNum(v){ return typeof v === 'number' && isFinite(v); }
+function rangeBearing(lat1, lon1, lat2, lon2){
+  const rad = Math.PI / 180, R = 6371000;
+  const dp = (lat2 - lat1) * rad, dl = (lon2 - lon1) * rad;
+  const a = Math.sin(dp / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dl / 2) ** 2;
+  const distM = 2 * R * Math.asin(Math.sqrt(a));
+  const y = Math.sin(dl) * Math.cos(lat2 * rad);
+  const x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) -
+    Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos(dl);
+  const brg = (Math.atan2(y, x) / rad + 360) % 360;
+  return { nm: distM / 1852, brg };
+}
+
+/* ---------- clock ---------- */
+function tickClock(){
+  const d = new Date();
+  let h = d.getHours();
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  $('clock').textContent = h + ':' + String(d.getMinutes()).padStart(2, '0');
+  $('clockSec').textContent = ':' + String(d.getSeconds()).padStart(2, '0') + ' ' + ap;
+}
+tickClock();
+setInterval(tickClock, 1000);
+
+/* ---------- shared freshness rules (the Monitor page's) ---------- */
+const TEMPS_BACKSTOP_MS = 900000;
+function tempsStale(t){
+  if (!t) return true;
+  if (t.stale) return true;
+  const at = t.fetchedAt ? Date.parse(t.fetchedAt) : NaN;
+  return !isNaN(at) && (Date.now() - at > TEMPS_BACKSTOP_MS);
+}
+function lockerStale(t){
+  if (!t) return true;
+  if (t.lockerStale) return true;
+  const at = t.lockerFetchedAt ? Date.parse(t.lockerFetchedAt) : NaN;
+  return !isNaN(at) && (Date.now() - at > TEMPS_BACKSTOP_MS);
+}
+
+/* ---------- anchor plot (the Monitor page's model, drawn large) ---------- */
+function anchorPlotModel(anchor, gps){
+  const C = 220, R = 176;
+  const out = { cx: C, cy: C, r: R, pts: [], boat: null,
+    armed: !!(anchor && anchor.armed), alarm: !!(anchor && anchor.alarm) };
+  if (!anchor || typeof anchor.lat !== 'number' || typeof anchor.lon !== 'number') return out;
+  const radius = typeof anchor.radiusFt === 'number' && anchor.radiusFt > 0 ? anchor.radiusFt : 150;
+  const rel = (lat, lon) => {
+    const rb = rangeBearing(anchor.lat, anchor.lon, lat, lon);
+    const distFt = rb.nm * 6076.12;
+    const rr = Math.min(distFt, radius) / radius * R;
+    const rad = rb.brg * Math.PI / 180;
+    return { x: C + rr * Math.sin(rad), y: C - rr * Math.cos(rad), distFt };
+  };
+  out.pts = (Array.isArray(anchor.track) ? anchor.track : [])
+    .filter(p => p && typeof p.lat === 'number' && typeof p.lon === 'number')
+    .map(p => rel(p.lat, p.lon));
+  if (gps && typeof gps.lat === 'number' && typeof gps.lon === 'number')
+    out.boat = rel(gps.lat, gps.lon);
+  return out;
+}
+function drawAnchorPlot(anchor, gps){
+  const el = $('anchorPlot');
+  const m = anchorPlotModel(anchor, gps);
+  const ring = m.alarm ? '#ff6b5e' : (m.armed ? '#3ddc84' : '#1c3d57');
+  let out = '<circle cx="' + m.cx + '" cy="' + m.cy + '" r="' + m.r +
+    '" fill="none" stroke="' + ring + '" stroke-width="3" ' +
+    (m.alarm ? 'stroke-dasharray="10 7"' : '') + '/>';
+  [0.66, 0.33].forEach(f => {
+    out += '<circle cx="' + m.cx + '" cy="' + m.cy + '" r="' + (m.r * f).toFixed(1) +
+      '" fill="none" stroke="#1c3d57" stroke-width="1.5"/>';
+  });
+  out += '<text x="' + m.cx + '" y="' + (m.cy - m.r - 10) +
+    '" fill="#7fa3b5" font-size="17" font-weight="700" text-anchor="middle">N</text>';
+  out += '<text x="' + m.cx + '" y="' + (m.cy + 9) +
+    '" fill="#c9a86a" font-size="26" text-anchor="middle">&#9875;</text>';
+  if (m.pts.length > 1)
+    out += '<polyline points="' + m.pts.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ') +
+      '" fill="none" stroke="#38c6da" stroke-width="2.5" opacity="0.8"/>';
+  m.pts.forEach(p => {
+    out += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) +
+      '" r="3" fill="#38c6da" opacity="0.7"/>';
+  });
+  if (m.boat)
+    out += '<circle cx="' + m.boat.x.toFixed(1) + '" cy="' + m.boat.y.toFixed(1) +
+      '" r="8" fill="#e9f2f6" stroke="#38c6da" stroke-width="3"/>';
+  if (!m.armed)
+    out += '<text x="' + m.cx + '" y="' + (m.cy + m.r + 30) +
+      '" fill="#7fa3b5" font-size="15" letter-spacing="3" text-anchor="middle">NOT ARMED</text>';
+  el.innerHTML = out;
+}
+
+/* ---------- renders ---------- */
+function renderHeader(s){
+  const g = s.gps || {};
+  $('headPos').textContent = 'POSITION · ' + fmtPos(g.lat, g.lon);
+  const pill = $('statePill');
+  const a = s.anchor || {};
+  if (a.alarm){
+    pill.textContent = 'ANCHOR DRAG';
+    pill.className = 'statepill alarm';
+  } else if (a.armed){
+    pill.textContent = 'AT ANCHOR';
+    pill.className = 'statepill ok';
+  } else {
+    pill.textContent = 'ANCHOR WATCH OFF';
+    pill.className = 'statepill';
+  }
+  const sentMs = s.sentAt ? Date.parse(s.sentAt) : NaN;
+  const note = $('updNote');
+  if (!isNaN(sentMs) && Date.now() - sentMs > 360000){
+    note.textContent = 'LAST UPDATE ' +
+      new Date(sentMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    note.style.display = '';
+  } else note.style.display = 'none';
+}
+
+function renderAnchor(s){
+  const a = s.anchor || {};
+  const g = s.gps || {};
+  drawAnchorPlot(a, g);
+  $('distNow').innerHTML = isNum(a.distanceFt)
+    ? Math.round(a.distanceFt) + ' <small>ft</small>' : '–';
+  let maxFt = isNum(a.distanceFt) ? a.distanceFt : null;
+  if (typeof a.lat === 'number' && Array.isArray(a.track)){
+    a.track.forEach(p => {
+      if (p && isNum(p.lat) && isNum(p.lon)){
+        const d = rangeBearing(a.lat, a.lon, p.lat, p.lon).nm * 6076.12;
+        if (maxFt === null || d > maxFt) maxFt = d;
+      }
+    });
+  }
+  $('distMax').innerHTML = maxFt !== null
+    ? Math.round(maxFt) + ' <small>ft</small>' : '–';
+  $('distAlarm').innerHTML = isNum(a.radiusFt)
+    ? Math.round(a.radiusFt) + ' <small>ft</small>' : '–';
+  const sinceMs = a.updatedAt ? Date.parse(a.updatedAt) : NaN;
+  $('anchorTime').innerHTML = a.armed && !isNaN(sinceMs)
+    ? fmtElapsed(Date.now() - sinceMs) : '–';
+  $('anchorSog').innerHTML = isNum(g.sogKn)
+    ? g.sogKn.toFixed(1) + ' <small>kn</small>' : '–';
+}
+
+function renderSide(s){
+  const evs = (s.tides && Array.isArray(s.tides.events)) ? s.tides.events : [];
+  const now = Date.now();
+  const nxt = evs.map(e => ({ type: e.type, ms: Date.parse(e.time), heightFt: e.heightFt }))
+    .filter(e => !isNaN(e.ms) && e.ms > now)
+    .sort((x, y) => x.ms - y.ms)[0];
+  $('tideNext').innerHTML = nxt
+    ? (nxt.type === 'H' ? 'HIGH' : 'LOW') + ' ' + fmtClock(new Date(nxt.ms)) +
+      (isNum(nxt.heightFt) ? ' <small>' + nxt.heightFt.toFixed(1) + ' ft</small>' : '')
+    : '–';
+  const td = s.tide || {};
+  $('tideNow').innerHTML = isNum(td.heightFt)
+    ? td.heightFt.toFixed(1) + ' <small>ft' +
+      (td.direction ? ' · ' + escText(td.direction).toLowerCase() : '') + '</small>'
+    : '–';
+  const b = s.battery || {};
+  $('bankSoc').innerHTML = isNum(b.soc) ? Math.round(b.soc) + ' <small>%</small>' : '–';
+  $('bankVa').innerHTML = isNum(b.volts)
+    ? b.volts.toFixed(1) + ' <small>V</small>' +
+      (isNum(b.amps) ? ' · ' + b.amps.toFixed(1) + ' <small>A</small>' : '')
+    : '–';
+  const w = s.weather || {};
+  $('windVal').innerHTML = isNum(w.windMph)
+    ? w.windMph.toFixed(0) + ' <small>mph ' + compass(w.windDirDeg) +
+      (isNum(w.gustMph) ? ' · gust ' + w.gustMph.toFixed(0) : '') + '</small>'
+    : '–';
+}
+
+function renderPower(s){
+  const b = s.battery || {};
+  const cells = [];
+  if (isNum(b.soc))
+    cells.push(['HOUSE BATTERY', Math.round(b.soc) + ' <small>%</small>', '']);
+  if (isNum(b.volts))
+    cells.push(['HOUSE VOLTS', b.volts.toFixed(2) + ' <small>V</small>', '']);
+  if (isNum(b.amps)){
+    const word = b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'LOAD' : 'FLOAT');
+    cells.push(['HOUSE AMPS', b.amps.toFixed(1) + ' <small>A · ' + word + '</small>', '']);
+  }
+  const ip = s.ip22 || {};
+  if (isNum(ip.volts) && isNum(ip.amps))
+    cells.push(['CHARGER · IP22', ip.volts.toFixed(2) + ' <small>V · </small>' +
+      ip.amps.toFixed(1) + ' <small>A' + (ip.state ? ' · ' + escText(ip.state) : '') + '</small>', '']);
+  else if (isNum(b.chargerAmps))
+    cells.push(['CHARGER', b.chargerAmps.toFixed(1) + ' <small>A</small>', '']);
+  if (isNum(b.starterVolts))
+    cells.push(['STARTER', b.starterVolts.toFixed(1) + ' <small>V</small>', '']);
+  if (s.shore && typeof s.shore.connected === 'boolean')
+    cells.push([s.shore.source === 'generator' ? 'GENERATOR' : 'SHORE POWER',
+      s.shore.connected ? 'ON' : 'OFF', s.shore.connected ? '' : 'stale']);
+  $('powerCells').innerHTML = cells.length
+    ? cells.map(c => '<div class="cell"><div class="lab">' + c[0] +
+        '</div><div class="val ' + c[2] + '">' + c[1] + '</div></div>').join('')
+    : '<div class="cell"><div class="val">–</div></div>';
+}
+
+function renderTemps(s){
+  const t = s.temps || {};
+  const helmStale = tempsStale(t) ? 'stale' : '';
+  const lockStale = lockerStale(t) ? 'stale' : '';
+  const cells = [];
+  const add = (lab, v, cls) => {
+    if (isNum(v)) cells.push([lab, v.toFixed(0) + ' <small>°F</small>', cls]);
+  };
+  add('SALON', t.salon_temp != null ? t.salon_temp : t.salonF, helmStale);
+  add('MASTER STATEROOM', t.probe3, helmStale);
+  add('GALLEY', t.probe2, helmStale);
+  add('FRIDGE', t.probe4, helmStale);
+  add('FREEZER', t.probe1, helmStale);
+  add('ENGINE ROOM', t.engine_room, lockStale);
+  add('BATTERY LOCKER', t.battery_locker, lockStale);
+  $('tempCells').innerHTML = cells.length
+    ? cells.map(c => '<div class="cell"><div class="lab">' + c[0] +
+        '</div><div class="val ' + c[2] + '">' + c[1] + '</div></div>').join('')
+    : '<div class="cell"><div class="val">–</div></div>';
+}
+
+function renderLastTrip(s){
+  const el = $('lastTrip');
+  const t = s.trips || {};
+  const last = Array.isArray(t.recent) && t.recent.length ? t.recent[0] : null;
+  if (!last){
+    el.innerHTML = 'No trips logged yet<small>THE LOG FILLS IN AS QUEEN BEE TRAVELS</small>';
+    return;
+  }
+  const d = new Date(String(last.date || '') + 'T12:00:00');
+  const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const when = isNaN(d) ? '' : mon[d.getMonth()] + ' ' + d.getDate();
+  const durMin = isNum(last.durationSec) ? Math.round(last.durationSec / 60) : null;
+  const dur = durMin === null ? '' :
+    (durMin < 60 ? durMin + ' min'
+      : Math.floor(durMin / 60) + ' h ' + (durMin % 60) + ' m');
+  el.innerHTML = escText(last.name || '–') +
+    '<small>' + escText(when) + ' · ' +
+    (isNum(last.distanceNm) ? last.distanceNm.toFixed(1) + ' nm' : '–') +
+    (dur ? ' · ' + dur : '') +
+    (isNum(last.maxKn) ? ' · max ' + last.maxKn.toFixed(1) + ' kn' : '') + '</small>';
+}
+
+function renderAll(s){
+  renderHeader(s);
+  renderAnchor(s);
+  renderSide(s);
+  renderPower(s);
+  renderTemps(s);
+  renderLastTrip(s);
+}
+
+/* ---------- data flow: the Pi state first, the hub snapshot as
+   fallback, exactly like the Monitor page ---------- */
+function applySnapshot(s){
+  if (!s || typeof s !== 'object') return;
+  renderAll(s);
+}
+async function pollHub(){
+  try {
+    const r = await fetch('api/latest.json', { credentials: 'same-origin', cache: 'no-store' });
+    if (!r.ok) return;
+    const a = await r.json();
+    if (a && a.snapshot && typeof a.snapshot === 'object') applySnapshot(a.snapshot);
+  } catch (e) { /* no hub snapshot either: keep the last frame */ }
+}
+async function pollLive(){
+  try {
+    const r = await fetch('state.json', { cache: 'no-store' });
+    if (!r.ok) return pollHub();
+    applySnapshot(await r.json());
+  } catch (e) { return pollHub(); }
+}
+pollLive();
+setInterval(pollLive, 5000);
+</script>
+</body>
+</html>

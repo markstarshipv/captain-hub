@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Queen Bee - Underway Display</title>
+<style>
+  :root{
+    --bg:#081420; --panel:#0d2133; --panel2:#0a1a29; --border:#1c3d57;
+    --text:#e9f2f6; --muted:#7fa3b5; --cyan:#38c6da; --green:#3ddc84;
+    --amber:#f0a832; --red:#ff6b5e; --gold:#c9a86a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{background:var(--bg); color:var(--text); overflow:hidden;
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    display:flex; flex-direction:column; padding:2.2vh 2.2vw; gap:1.6vh;}
+
+  /* ---------- header ---------- */
+  header{display:flex; align-items:flex-start; gap:2vw;}
+  .boatname{font-family:Georgia,"Times New Roman",serif; font-size:5.2vh;
+    letter-spacing:.35em; color:var(--gold); font-weight:600; line-height:1;}
+  .boatsub{font-size:1.5vh; letter-spacing:.3em; color:var(--muted);
+    font-weight:700; margin-top:.9vh;}
+  .spacer{flex:1;}
+  .headright{text-align:right;}
+  .clock{font-size:5.2vh; font-weight:800; color:var(--cyan); line-height:1;
+    font-variant-numeric:tabular-nums;}
+  .clock .sec{font-size:2.6vh; color:var(--muted);}
+  .headpos{font-size:1.7vh; color:var(--muted); letter-spacing:.12em; margin-top:.8vh;
+    font-variant-numeric:tabular-nums;}
+  .statepill{align-self:center; font-size:2.2vh; letter-spacing:.25em; font-weight:800;
+    padding:1vh 2.2vw; border-radius:2vh; border:2px solid var(--border);
+    color:var(--muted); background:var(--panel2); white-space:nowrap;}
+  .statepill.go{color:#0a2417; background:var(--green); border-color:#1e5c3a;}
+  .statepill.anchor{color:#08222b; background:var(--cyan); border-color:#1c5c6b;}
+  .statepill.alarm{color:#2b0a08; background:var(--red); border-color:#7c241c;
+    animation:blink 1s steps(2,start) infinite;}
+  @keyframes blink{50%{opacity:.35;}}
+  .updnote{font-size:1.4vh; color:var(--amber); letter-spacing:.15em; margin-top:.6vh;
+    font-weight:700;}
+
+  /* ---------- main row ---------- */
+  main{flex:1; display:grid; grid-template-columns:24% 1fr 22%; gap:1.4vw; min-height:0;}
+  .panel{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:1.6vh; padding:1.8vh 1.4vw;
+    display:flex; flex-direction:column;}
+  .panel h3{font-size:1.5vh; letter-spacing:.28em; color:var(--muted);
+    font-weight:700; margin-bottom:1vh;}
+  .gauge{width:100%; height:auto; display:block;}
+  .gauge-val{text-align:center; font-size:5.4vh; font-weight:800; margin-top:-2.2vh;
+    font-variant-numeric:tabular-nums;}
+  .gauge-lab{text-align:center; font-size:1.5vh; letter-spacing:.3em;
+    color:var(--muted); margin-top:.4vh; font-weight:700;}
+  .centre-pos{font-size:3.4vh; font-weight:800; text-align:center; letter-spacing:.04em;
+    font-variant-numeric:tabular-nums; margin-top:.6vh;}
+  .centre-sub{text-align:center; font-size:1.7vh; color:var(--muted);
+    letter-spacing:.2em; margin-top:.6vh; font-weight:700;}
+  .stats{margin-top:auto;}
+  .srow{display:flex; align-items:baseline; gap:1vw; padding:.85vh 0;
+    border-bottom:1px solid var(--border);}
+  .srow:last-child{border-bottom:none;}
+  .slab{font-size:1.5vh; letter-spacing:.24em; color:var(--muted); font-weight:700;}
+  .sval{margin-left:auto; font-size:3vh; font-weight:800; text-align:right;
+    font-variant-numeric:tabular-nums;}
+  .sval small{font-size:1.7vh; color:var(--muted); font-weight:600;}
+  .bigcell{margin-bottom:1.6vh;}
+  .bigcell .v{font-size:4.6vh; font-weight:800; font-variant-numeric:tabular-nums;}
+  .bigcell .v small{font-size:2.2vh; color:var(--muted); font-weight:600;}
+  .stale{color:var(--amber) !important;}
+
+  /* ---------- bottom strips ---------- */
+  .strips{display:grid; grid-template-columns:1.2fr 1.6fr 1fr; gap:1.4vw;}
+  .stripbox{background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--border); border-radius:1.6vh; padding:1.4vh 1.4vw;}
+  .stripbox h3{font-size:1.4vh; letter-spacing:.28em; color:var(--muted);
+    font-weight:700; margin-bottom:.8vh;}
+  .cells{display:flex; gap:1.6vw; flex-wrap:wrap;}
+  .cell .lab{font-size:1.25vh; letter-spacing:.2em; color:var(--muted); font-weight:700;}
+  .cell .val{font-size:2.7vh; font-weight:800; font-variant-numeric:tabular-nums;}
+  .cell .val small{font-size:1.5vh; color:var(--muted); font-weight:600;}
+  .alarmline{font-size:2.6vh; font-weight:800; letter-spacing:.12em;}
+  .alarmline.ok{color:var(--green);}
+  .alarmline.bad{color:var(--red);}
+</style>
+</head>
+<body>
+
+  <header>
+    <div>
+      <div class="boatname">QUEEN BEE</div>
+      <div class="boatsub">BAYLINER 3888 &middot; PALMETTO BAY MARINA</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="statepill" id="statePill">NO DATA</div>
+    <div class="spacer"></div>
+    <div class="headright">
+      <div class="clock"><span id="clock">--:--</span><span class="sec" id="clockSec"></span></div>
+      <div class="headpos" id="headPos">POSITION &ndash;</div>
+      <div class="updnote" id="updNote" style="display:none"></div>
+    </div>
+  </header>
+
+  <main>
+    <div class="panel">
+      <h3>SPEED OVER GROUND</h3>
+      <svg class="gauge" id="sogGauge" viewBox="0 0 170 164" role="img" aria-label="Speed over ground"></svg>
+      <div class="gauge-val" id="sogVal">&ndash;</div>
+      <div class="gauge-lab">KNOTS</div>
+      <h3 style="margin-top:2vh">COURSE OVER GROUND</h3>
+      <svg class="gauge" id="cogDial" viewBox="0 0 170 164" role="img" aria-label="Course over ground"></svg>
+      <div class="gauge-val" id="cogVal">&ndash;</div>
+      <div class="gauge-lab">COURSE &middot; TRUE</div>
+    </div>
+
+    <div class="panel">
+      <h3>POSITION</h3>
+      <div class="centre-pos" id="posBig">&ndash;</div>
+      <div class="centre-sub" id="posSub">WAITING FOR GPS</div>
+      <div class="stats">
+        <div class="srow"><span class="slab">DEPTH</span>
+          <span class="sval" id="depthVal">&ndash;</span></div>
+        <div class="srow"><span class="slab">DISTANCE THIS TRIP</span>
+          <span class="sval" id="tripDist">&ndash;</span></div>
+        <div class="srow"><span class="slab">TIME UNDERWAY</span>
+          <span class="sval" id="tripTime">&ndash;</span></div>
+        <div class="srow"><span class="slab">MAX SPEED</span>
+          <span class="sval" id="tripMax">&ndash;</span></div>
+        <div class="srow"><span class="slab">FROM HOME</span>
+          <span class="sval" id="tripHome">&ndash;</span></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>CONDITIONS</h3>
+      <div class="bigcell"><div class="lab" style="font-size:1.4vh; letter-spacing:.24em; color:var(--muted); font-weight:700">DEPTH</div>
+        <div class="v" id="depthBig">&ndash;</div></div>
+      <div class="bigcell"><div class="lab" style="font-size:1.4vh; letter-spacing:.24em; color:var(--muted); font-weight:700">WIND</div>
+        <div class="v" id="windVal">&ndash;</div></div>
+      <div class="bigcell"><div class="lab" style="font-size:1.4vh; letter-spacing:.24em; color:var(--muted); font-weight:700">SEA</div>
+        <div class="v" id="seaVal">&ndash;</div></div>
+      <div class="bigcell"><div class="lab" style="font-size:1.4vh; letter-spacing:.24em; color:var(--muted); font-weight:700">AIR</div>
+        <div class="v" id="airVal">&ndash;</div></div>
+    </div>
+  </main>
+
+  <div class="strips">
+    <div class="stripbox"><h3>POWER</h3><div class="cells" id="powerCells"></div></div>
+    <div class="stripbox"><h3>TEMPERATURES</h3><div class="cells" id="tempCells"></div></div>
+    <div class="stripbox"><h3>VOYAGE</h3><div class="alarmline ok" id="alarmLine">NO ALARMS</div>
+      <div class="cells" style="margin-top:.8vh" id="voyageCells"></div></div>
+  </div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+function escText(v){
+  return String(v == null ? '' : v).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function compass(deg){
+  if (typeof deg !== 'number' || !isFinite(deg)) return '';
+  const pts = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  return pts[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+}
+function fmtPos(lat, lon){
+  if (typeof lat !== 'number' || typeof lon !== 'number') return '–';
+  const part = (v, width, pos, neg) => {
+    const a = Math.abs(v);
+    let d = Math.floor(a);
+    let m = (a - d) * 60;
+    if (m >= 59.999){ d += 1; m = 0; }
+    return String(d).padStart(width, '0') + '°' + m.toFixed(2).padStart(5, '0') +
+      "'" + (v >= 0 ? pos : neg);
+  };
+  return part(lat, 2, 'N', 'S') + '  ' + part(lon, 3, 'E', 'W');
+}
+function fmtElapsed(ms){
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 60) return min + ' <small>min</small>';
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h < 24) return h + ' <small>h</small> ' + m + ' <small>m</small>';
+  return Math.floor(h / 24) + ' <small>d</small> ' + (h % 24) + ' <small>h</small>';
+}
+function isNum(v){ return typeof v === 'number' && isFinite(v); }
+
+/* ---------- gauges (the Monitor page's 240-degree arc style) ---------- */
+function polar(cx, cy, r, deg){
+  const rad = (deg - 90) * Math.PI / 180;
+  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+}
+function arcPath(cx, cy, r, fromDeg, toDeg){
+  const [sx, sy] = polar(cx, cy, r, fromDeg);
+  const [ex, ey] = polar(cx, cy, r, toDeg);
+  const large = (toDeg - fromDeg) > 180 ? 1 : 0;
+  return 'M ' + sx + ' ' + sy + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + ex + ' ' + ey;
+}
+function drawGauge(svg, value, min, max, color){
+  if (!svg) return;
+  const cx = 85, cy = 82, r = 62, start = -120, sweep = 240;
+  let out = '<path d="' + arcPath(cx, cy, r, start, start + sweep) +
+    '" fill="none" stroke="#12293d" stroke-width="7" stroke-linecap="round"/>';
+  for (let i = 0; i <= 8; i++){
+    const ang = start + i * sweep / 8;
+    const [x1, y1] = polar(cx, cy, r - 11, ang);
+    const [x2, y2] = polar(cx, cy, r - 17, ang);
+    out += '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' +
+      x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="#7fa3b5" stroke-width="1"/>';
+  }
+  const [lx1, ly1] = polar(cx, cy, r - 28, start);
+  const [lx2, ly2] = polar(cx, cy, r - 28, start + sweep);
+  out += '<text x="' + lx1.toFixed(1) + '" y="' + (ly1 + 3).toFixed(1) +
+    '" fill="#7fa3b5" font-size="8.5" text-anchor="middle">' + min + '</text>';
+  out += '<text x="' + lx2.toFixed(1) + '" y="' + (ly2 + 3).toFixed(1) +
+    '" fill="#7fa3b5" font-size="8.5" text-anchor="middle">' + max + '</text>';
+  if (isNum(value)){
+    const frac = Math.max(0, Math.min(1, (value - min) / (max - min)));
+    const ang = start + frac * sweep;
+    const [nx, ny] = polar(cx, cy, r - 14, ang);
+    out += '<path d="' + arcPath(cx, cy, r, start, Math.max(start + 1, ang)) +
+      '" fill="none" stroke="' + color + '" stroke-width="7" stroke-linecap="round"/>' +
+      '<line x1="' + cx + '" y1="' + cy + '" x2="' + nx.toFixed(1) + '" y2="' +
+      ny.toFixed(1) + '" stroke="#e9f2f6" stroke-width="3" stroke-linecap="round"/>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="5" fill="#e9f2f6"/>';
+  }
+  svg.innerHTML = out;
+}
+function drawCompass(svg, cogDeg){
+  if (!svg) return;
+  const cx = 85, cy = 82, r = 62;
+  let out = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r +
+    '" fill="none" stroke="#12293d" stroke-width="7"/>';
+  const cardinals = [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']];
+  for (let d = 0; d < 360; d += 15){
+    const major = d % 90 === 0;
+    const [x1, y1] = polar(cx, cy, r - (major ? 12 : 8), d);
+    const [x2, y2] = polar(cx, cy, r - 2, d);
+    out += '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' +
+      x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' +
+      (major ? '#c9a86a' : '#7fa3b5') + '" stroke-width="' + (major ? 2 : 1) + '"/>';
+  }
+  cardinals.forEach(([d, label]) => {
+    const [x, y] = polar(cx, cy, r - 22, d);
+    out += '<text x="' + x.toFixed(1) + '" y="' + (y + 4).toFixed(1) +
+      '" fill="' + (d === 0 ? '#ff6b5e' : '#e9f2f6') +
+      '" font-size="12" font-weight="800" text-anchor="middle">' + label + '</text>';
+  });
+  if (isNum(cogDeg)){
+    const [nx, ny] = polar(cx, cy, r - 16, cogDeg);
+    out += '<line x1="' + cx + '" y1="' + cy + '" x2="' + nx.toFixed(1) +
+      '" y2="' + ny.toFixed(1) + '" stroke="#38c6da" stroke-width="3.5" stroke-linecap="round"/>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="5" fill="#38c6da"/>';
+  }
+  svg.innerHTML = out;
+}
+
+/* ---------- clock ---------- */
+function tickClock(){
+  const d = new Date();
+  let h = d.getHours();
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  $('clock').textContent = h + ':' + String(d.getMinutes()).padStart(2, '0');
+  $('clockSec').textContent = ':' + String(d.getSeconds()).padStart(2, '0') + ' ' + ap;
+}
+tickClock();
+setInterval(tickClock, 1000);
+
+/* ---------- shared freshness rules (the Monitor page's) ---------- */
+const DEPTH_STALE_MS = 360000;   // depth last heard: amber past 6 min
+const TEMPS_BACKSTOP_MS = 900000; // temps: stale flag, else 15 min
+function tempsStale(t){
+  if (!t) return true;
+  if (t.stale) return true;
+  const at = t.fetchedAt ? Date.parse(t.fetchedAt) : NaN;
+  return !isNaN(at) && (Date.now() - at > TEMPS_BACKSTOP_MS);
+}
+function lockerStale(t){
+  if (!t) return true;
+  if (t.lockerStale) return true;
+  const at = t.lockerFetchedAt ? Date.parse(t.lockerFetchedAt) : NaN;
+  return !isNaN(at) && (Date.now() - at > TEMPS_BACKSTOP_MS);
+}
+
+/* ---------- renders ---------- */
+function renderHeader(s){
+  const g = s.gps || {};
+  $('headPos').textContent = 'POSITION · ' + fmtPos(g.lat, g.lon);
+  const pill = $('statePill');
+  const cur = s.trips && s.trips.current;
+  if (s.anchor && s.anchor.alarm){
+    pill.textContent = 'ANCHOR ALARM';
+    pill.className = 'statepill alarm';
+  } else if (cur){
+    pill.textContent = 'UNDERWAY';
+    pill.className = 'statepill go';
+  } else if (s.anchor && s.anchor.armed){
+    pill.textContent = 'AT ANCHOR';
+    pill.className = 'statepill anchor';
+  } else if (isNum(g.sogKn) && g.sogKn >= 1){
+    pill.textContent = 'UNDERWAY';
+    pill.className = 'statepill go';
+  } else {
+    pill.textContent = 'AT DOCK';
+    pill.className = 'statepill';
+  }
+  const sentMs = s.sentAt ? Date.parse(s.sentAt) : NaN;
+  const note = $('updNote');
+  if (!isNaN(sentMs) && Date.now() - sentMs > 360000){
+    const d = new Date(sentMs);
+    note.textContent = 'LAST UPDATE ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    note.style.display = '';
+  } else note.style.display = 'none';
+}
+
+function renderMain(s){
+  const g = s.gps || {};
+  drawGauge($('sogGauge'), isNum(g.sogKn) ? g.sogKn : null, 0, 20, '#38c6da');
+  $('sogVal').textContent = isNum(g.sogKn) ? g.sogKn.toFixed(1) : '–';
+  drawCompass($('cogDial'), isNum(g.cogDeg) ? g.cogDeg : null);
+  $('cogVal').innerHTML = isNum(g.cogDeg)
+    ? String(Math.round(g.cogDeg)).padStart(3, '0') + '° <small style="font-size:2.4vh; color:var(--muted)">' +
+      compass(g.cogDeg) + '</small>'
+    : '–';
+  $('posBig').textContent = fmtPos(g.lat, g.lon);
+  $('posSub').textContent = isNum(g.lat)
+    ? 'GPS · QUARK A032' : 'WAITING FOR GPS';
+  const depthAtMs = s.depthAt ? Date.parse(s.depthAt) : NaN;
+  const depthStale = isNum(s.depthFt) && !isNaN(depthAtMs)
+    && (Date.now() - depthAtMs > DEPTH_STALE_MS);
+  const depthHtml = isNum(s.depthFt)
+    ? '<span class="' + (depthStale ? 'stale' : '') + '">' + s.depthFt.toFixed(1) +
+      ' <small>ft</small></span>'
+    : '–';
+  $('depthVal').innerHTML = depthHtml;
+  $('depthBig').innerHTML = depthHtml;
+  const cur = (s.trips && s.trips.current) || null;
+  $('tripDist').innerHTML = cur ? cur.distanceNm.toFixed(1) + ' <small>nm</small>' : '–';
+  const startedMs = cur ? Date.parse(cur.startedAt) : NaN;
+  $('tripTime').innerHTML = !isNaN(startedMs) ? fmtElapsed(Date.now() - startedMs) : '–';
+  $('tripMax').innerHTML = cur ? cur.maxKn.toFixed(1) + ' <small>kn</small>' : '–';
+  $('tripHome').innerHTML = cur && isNum(cur.fromHomeNm)
+    ? cur.fromHomeNm.toFixed(1) + ' <small>nm</small>' : '–';
+  const w = s.weather || {};
+  $('windVal').innerHTML = isNum(w.windMph)
+    ? w.windMph.toFixed(0) + ' <small>mph ' + compass(w.windDirDeg) +
+      (isNum(w.gustMph) ? ' · gust ' + w.gustMph.toFixed(0) : '') + '</small>'
+    : '–';
+  $('seaVal').innerHTML = isNum(w.waveFt)
+    ? w.waveFt.toFixed(1) + ' <small>ft' +
+      (isNum(w.wavePeriodSec) ? ' · ' + w.wavePeriodSec.toFixed(0) + ' s' : '') + '</small>'
+    : '–';
+  $('airVal').innerHTML = isNum(w.tempF)
+    ? w.tempF.toFixed(0) + ' <small>°F' + (w.conditions ? ' · ' + escText(w.conditions) : '') + '</small>'
+    : '–';
+}
+
+function renderPower(s){
+  const b = s.battery || {};
+  const cells = [];
+  if (isNum(b.soc))
+    cells.push(['HOUSE BATTERY', Math.round(b.soc) + ' <small>%</small>', '']);
+  if (isNum(b.volts))
+    cells.push(['HOUSE VOLTS', b.volts.toFixed(2) + ' <small>V</small>', '']);
+  if (isNum(b.amps)){
+    const word = b.amps > 0.3 ? 'CHARGING' : (b.amps < -0.3 ? 'LOAD' : 'FLOAT');
+    cells.push(['HOUSE AMPS', b.amps.toFixed(1) + ' <small>A · ' + word + '</small>', '']);
+  }
+  const ip = s.ip22 || {};
+  if (isNum(ip.volts) && isNum(ip.amps))
+    cells.push(['CHARGER · IP22', ip.volts.toFixed(2) + ' <small>V · </small>' +
+      ip.amps.toFixed(1) + ' <small>A' + (ip.state ? ' · ' + escText(ip.state) : '') + '</small>', '']);
+  else if (isNum(b.chargerAmps))
+    cells.push(['CHARGER', b.chargerAmps.toFixed(1) + ' <small>A</small>', '']);
+  if (isNum(b.starterVolts))
+    cells.push(['STARTER', b.starterVolts.toFixed(1) + ' <small>V</small>', '']);
+  if (s.shore && typeof s.shore.connected === 'boolean')
+    cells.push([s.shore.source === 'generator' ? 'GENERATOR' : 'SHORE POWER',
+      s.shore.connected ? 'ON' : 'OFF', s.shore.connected ? '' : 'stale']);
+  $('powerCells').innerHTML = cells.length
+    ? cells.map(c => '<div class="cell"><div class="lab">' + c[0] +
+        '</div><div class="val ' + c[2] + '">' + c[1] + '</div></div>').join('')
+    : '<div class="cell"><div class="val">–</div></div>';
+}
+
+function renderTemps(s){
+  const t = s.temps || {};
+  const helmStale = tempsStale(t) ? 'stale' : '';
+  const lockStale = lockerStale(t) ? 'stale' : '';
+  const cells = [];
+  const add = (lab, v, cls) => {
+    if (isNum(v)) cells.push([lab, v.toFixed(0) + ' <small>°F</small>', cls]);
+  };
+  add('SALON', t.salon_temp != null ? t.salon_temp : t.salonF, helmStale);
+  add('MASTER STATEROOM', t.probe3, helmStale);
+  add('GALLEY', t.probe2, helmStale);
+  add('FRIDGE', t.probe4, helmStale);
+  add('FREEZER', t.probe1, helmStale);
+  add('ENGINE ROOM', t.engine_room, lockStale);
+  add('BATTERY LOCKER', t.battery_locker, lockStale);
+  $('tempCells').innerHTML = cells.length
+    ? cells.map(c => '<div class="cell"><div class="lab">' + c[0] +
+        '</div><div class="val ' + c[2] + '">' + c[1] + '</div></div>').join('')
+    : '<div class="cell"><div class="val">–</div></div>';
+  const rh = $('tempCells');
+  if (isNum(t.salon_humidity != null ? t.salon_humidity : t.salonRh)){
+    const rhv = t.salon_humidity != null ? t.salon_humidity : t.salonRh;
+    rh.innerHTML += '<div class="cell"><div class="lab">SALON HUMIDITY</div>' +
+      '<div class="val ' + helmStale + '">' + rhv.toFixed(0) + ' <small>%</small></div></div>';
+  }
+}
+
+function renderVoyage(s){
+  const line = $('alarmLine');
+  if (s.anchor && s.anchor.alarm){
+    line.textContent = 'ANCHOR ALARM';
+    line.className = 'alarmline bad';
+  } else if (s.moved && s.moved.alarm){
+    line.textContent = 'BOAT MOVED';
+    line.className = 'alarmline bad';
+  } else if (Array.isArray(s.alerts) && s.alerts.length){
+    line.textContent = s.alerts.length + (s.alerts.length === 1 ? ' ALERT' : ' ALERTS');
+    line.className = 'alarmline bad';
+  } else {
+    line.textContent = 'NO ALARMS';
+    line.className = 'alarmline ok';
+  }
+  const t = s.trips || {};
+  const cells = [];
+  if (isNum(t.totalNm))
+    cells.push(['LOG TOTAL', t.totalNm.toFixed(1) + ' <small>nm</small>']);
+  if (isNum(t.totalTrips))
+    cells.push(['TRIPS', String(t.totalTrips)]);
+  $('voyageCells').innerHTML = cells.map(c =>
+    '<div class="cell"><div class="lab">' + c[0] + '</div><div class="val">' +
+    c[1] + '</div></div>').join('');
+}
+
+function renderAll(s){
+  renderHeader(s);
+  renderMain(s);
+  renderPower(s);
+  renderTemps(s);
+  renderVoyage(s);
+}
+
+/* ---------- data flow: the Pi state first, the hub snapshot as
+   fallback, exactly like the Monitor page ---------- */
+function applySnapshot(s){
+  if (!s || typeof s !== 'object') return;
+  renderAll(s);
+}
+async function pollHub(){
+  try {
+    const r = await fetch('api/latest.json', { credentials: 'same-origin', cache: 'no-store' });
+    if (!r.ok) return;
+    const a = await r.json();
+    if (a && a.snapshot && typeof a.snapshot === 'object') applySnapshot(a.snapshot);
+  } catch (e) { /* no hub snapshot either: keep the last frame */ }
+}
+async function pollLive(){
+  try {
+    const r = await fetch('state.json', { cache: 'no-store' });
+    if (!r.ok) return pollHub();
+    applySnapshot(await r.json());
+  } catch (e) { return pollHub(); }
+}
+pollLive();
+setInterval(pollLive, 5000);
+</script>
+</body>
+</html>
