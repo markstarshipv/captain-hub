@@ -252,9 +252,9 @@
       <tr><td class="name">Energy</td><td>Shore power kWh, counted continuously by the PZEM modules; the Pi totals it by day, week and month</td><td>The Pi (energy log)</td><td>Continuous counting</td></tr>
       <tr><td class="name">Alerts</td><td>Limit checks evaluated on the Pi as data arrives. Push notifications are sent by the hub when a snapshot arrives; the hub's Pi-offline check runs every 5 minutes against a 15 minute threshold</td><td>The Pi, then the hub</td><td>As data arrives</td></tr>
       <tr><td class="name">ESP32 helm sensor node, queen-bee-helm</td><td>Four DS18B20 temperature probes (freezer, galley, master stateroom, fridge) and a BME280 for salon temperature, humidity and pressure; detail in the helm sensor node card below</td><td>The Pi, over the boat WiFi (192.168.33.22; the collector reads the node's events stream)</td><td>Read every 30 seconds</td></tr>
-      <tr class="planned"><td class="name">ESP32 locker sensor node (planned)</td><td>Six DS18B20 probes: battery locker, port engine, starboard engine, generator, engine room air, second stateroom</td><td>The Pi, over the boat WiFi</td><td>Planned: not installed, no address assigned yet</td></tr>
+      <tr class="planned"><td class="name">ESP32 locker sensor node, queen-bee-locker (not installed yet)</td><td>Six DS18B20 probes: battery locker, port engine, starboard engine, generator, engine room air, second stateroom, and a Bluetooth relay for the Blue Smart IP22 charger it sits beside; detail in the locker sensor node card below</td><td>The Pi, over the boat WiFi (192.168.33.23; the collector reads the node's events stream)</td><td>Read every 30 seconds once installed; configuration built Dec 29, 2026</td></tr>
       <tr class="planned"><td class="name">ESP32 bilge nodes (planned)</td><td>Bilge pump run sensing on the pump's own power feed, and a high-water float switch set above the pump's own float switch; one node for the engine room bilge and one for the forward bilge</td><td>The Pi, over the boat WiFi</td><td>Planned: every pump run reported; high water reported at once</td></tr>
-      <tr class="planned"><td class="name">PZEM-004T shore power monitors (planned)</td><td>Per-leg shore volts, amps, watts and kWh, one module per leg, read by the salon ESP32</td><td>The Pi, through the salon ESP32</td><td>Planned</td></tr>
+      <tr class="planned"><td class="name">PZEM-004T shore power monitors (planned)</td><td>Per-leg shore volts, amps, watts and kWh, one module per leg, read by the power node ESP32 (queen-bee-power, 192.168.33.24) at the lower helm</td><td>The Pi, through the power node ESP32</td><td>Planned; the power node's configuration is built, readings not collected yet</td></tr>
         </tbody>
       </table>
       <div class="foot-note">PLANNED ITEMS ARE SHOWN MUTED &middot; THEY ARE NOT INSTALLED YET</div>
@@ -296,7 +296,8 @@
       <tr><td class="name">Wyze cameras (static)</td><td class="addr">192.168.33.150 to .155</td></tr>
       <tr><td class="name">DHCP pool, visiting devices</td><td class="addr">192.168.33.150 to .200</td></tr>
       <tr><td class="name">Boat WiFi networks</td><td class="addr">QueenBee2 &middot; QueenBee2_5G</td></tr>
-      <tr class="planned"><td class="name">ESP32 locker sensor node (planned, not installed)</td><td class="addr">Not assigned yet</td></tr>
+      <tr class="planned"><td class="name">ESP32 locker sensor node, queen-bee-locker (static, not installed)</td><td class="addr">192.168.33.23</td></tr>
+      <tr class="planned"><td class="name">ESP32 power node, queen-bee-power (static, not installed)</td><td class="addr">192.168.33.24</td></tr>
         </tbody>
       </table>
       <div style="margin-top:14px">
@@ -339,7 +340,25 @@
         </tbody>
       </table>
       <p class="doc-p" style="margin-top:10px">The four probes share the node's one-wire bus (GPIO4). The BME280 sits on the node's I2C bus at address 0x76 and reports pressure already converted to inHg.</p>
-      <p class="doc-p" style="margin-top:10px">A second ESP32, the locker node, is planned but not installed yet, and has no address assigned. It will carry six more DS18B20 probes: battery locker, port engine, starboard engine, generator, engine room air, and second stateroom. Its engine room air probe is the reading the ENGINE ROOM thermometer card waits on.</p>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div class="card wide">
+      <h3>LOCKER SENSOR NODE</h3>
+      <p class="doc-p">A second ESP32, hostname queen-bee-locker, on the boat WiFi (QueenBee2) at the static address 192.168.33.23. The node serves its own page at http://192.168.33.23 on the boat network. The Pi collector reads the node's events stream every 30 seconds, on the same cycle as the helm node; the locker readings carry their own freshness, so a locker outage marks only its own readings stale. Its engine room probe is the reading the ENGINE ROOM thermometer card shows. The node also sits beside the Blue Smart IP22 charger and relays the charger's Bluetooth instant readout (charger voltage and current) onto its own page for the Pi; the collector does not read those two values yet. The node's configuration was built on Dec 29, 2026; it is not installed yet.</p>
+      <table class="doc-table">
+        <thead><tr><th>SENSOR</th><th>LOCATION</th><th>READS</th></tr></thead>
+        <tbody>
+      <tr><td class="name">Probe 1, DS18B20</td><td>Battery Locker</td><td>Temperature</td></tr>
+      <tr><td class="name">Probe 2, DS18B20</td><td>Port Engine</td><td>Temperature</td></tr>
+      <tr><td class="name">Probe 3, DS18B20</td><td>Starboard Engine</td><td>Temperature</td></tr>
+      <tr><td class="name">Probe 4, DS18B20</td><td>Generator</td><td>Temperature</td></tr>
+      <tr><td class="name">Probe 5, DS18B20</td><td>Engine Room</td><td>Temperature</td></tr>
+      <tr><td class="name">Probe 6, DS18B20</td><td>Second Stateroom</td><td>Temperature</td></tr>
+        </tbody>
+      </table>
+      <p class="doc-p" style="margin-top:10px">The six probes share the node's one-wire bus (GPIO4). A third ESP32, the power node (queen-bee-power, 192.168.33.24), sits at the lower helm and carries only the two PZEM-004T shore power meters; its configuration is built, and the collector does not read it yet.</p>
     </div>
   </div>
 

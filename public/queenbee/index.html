@@ -724,6 +724,8 @@
           <tr><td class="name">WavLink access point</td><td>The boat WiFi networks QueenBee2 and QueenBee2_5G</td><td>Crew and guests aboard</td><td>Always on</td></tr>
           <tr><td class="name">Wyze cameras</td><td>Camera streams through the wyze-bridge on this Pi (port 5080)</td><td>This dashboard</td><td>Streams on request</td></tr>
           <tr><td class="name">ESP32 helm sensor node, queen-bee-helm</td><td>Four DS18B20 temperature probes (freezer, galley, master stateroom, fridge) and a BME280 for salon temperature, humidity and pressure; detail in the helm sensor node card below</td><td>The Pi, over the boat WiFi (192.168.33.22; the collector reads the node's events stream)</td><td>Read every 30 seconds</td></tr>
+          <tr><td class="name">ESP32 locker sensor node, queen-bee-locker</td><td>Six DS18B20 temperature probes (battery locker, port engine, starboard engine, generator, engine room, second stateroom), and a Bluetooth relay for the Blue Smart IP22 charger it sits beside; detail in the locker sensor node card below</td><td>The Pi, over the boat WiFi (192.168.33.23; the collector reads the node's events stream)</td><td>Read every 30 seconds</td></tr>
+          <tr><td class="name">ESP32 power node, queen-bee-power</td><td>Two PZEM-004T shore power meters at the lower helm; configuration built, readings not collected yet</td><td>The Pi, over the boat WiFi (192.168.33.24)</td><td>Not collected yet</td></tr>
           <tr><td class="name">ESP32 bilge nodes</td><td>Bilge pump runs (sensed on the pump's power feed) and the high-water float switch, engine room bilge and forward bilge, one node each</td><td>The Pi, over the boat WiFi</td><td>Every pump run; high water at once</td></tr>
           <tr><td class="name">Weather</td><td>Open-Meteo for the GPS position, including wave height and period</td><td>Fetched by the Pi</td><td>Every 30 minutes</td></tr>
           <tr><td class="name">Tides</td><td>NOAA Broad Creek predictions</td><td>Fetched and cached by the Pi</td><td>Fetched by the Pi</td></tr>
@@ -746,7 +748,24 @@
           </tbody>
         </table>
         <p class="doc-p" style="margin-top:10px">The four probes share the node's one-wire bus (GPIO4). The BME280 sits on the node's I2C bus at address 0x76 and reports pressure already converted to inHg.</p>
-        <p class="doc-p" style="margin-top:10px">A second ESP32, the locker node, is planned but not installed yet, and has no address assigned. It will carry six more DS18B20 probes: battery locker, port engine, starboard engine, generator, engine room air, and second stateroom. Its engine room air probe is the reading the ENGINE ROOM thermometer card waits on.</p>
+      </div>
+    </div>
+    <div class="grid" style="margin-top:12px">
+      <div class="card wide">
+        <h3>LOCKER SENSOR NODE</h3>
+        <p class="doc-p">A second ESP32, hostname queen-bee-locker, on the boat WiFi (QueenBee2) at the static address 192.168.33.23. The node serves its own page at http://192.168.33.23 on the boat network. The Pi collector reads the node's events stream every 30 seconds, on the same cycle as the helm node; the locker readings carry their own freshness, so a locker outage marks only its own readings stale. Its engine room probe is the reading the ENGINE ROOM thermometer card shows. The node also sits beside the Blue Smart IP22 charger and relays the charger's Bluetooth instant readout (charger voltage and current) onto its own page for the Pi; the collector does not read those two values yet. The node's configuration was built on Dec 29, 2026; it is not installed yet.</p>
+        <table class="doc-table">
+          <thead><tr><th>SENSOR</th><th>LOCATION</th><th>READS</th></tr></thead>
+          <tbody>
+          <tr><td class="name">Probe 1, DS18B20</td><td>Battery Locker</td><td>Temperature</td></tr>
+          <tr><td class="name">Probe 2, DS18B20</td><td>Port Engine</td><td>Temperature</td></tr>
+          <tr><td class="name">Probe 3, DS18B20</td><td>Starboard Engine</td><td>Temperature</td></tr>
+          <tr><td class="name">Probe 4, DS18B20</td><td>Generator</td><td>Temperature</td></tr>
+          <tr><td class="name">Probe 5, DS18B20</td><td>Engine Room</td><td>Temperature</td></tr>
+          <tr><td class="name">Probe 6, DS18B20</td><td>Second Stateroom</td><td>Temperature</td></tr>
+          </tbody>
+        </table>
+        <p class="doc-p" style="margin-top:10px">The six probes share the node's one-wire bus (GPIO4). A third ESP32, the power node (queen-bee-power, 192.168.33.24), sits at the lower helm and carries only the two PZEM-004T shore power meters; its configuration is built, and the collector does not read it yet.</p>
       </div>
     </div>
     <div class="grid" style="margin-top:12px">
@@ -1936,13 +1955,24 @@ function renderTemps(s, live){
     const at = Date.parse(t.fetchedAt);
     if (!isNaN(at) && Date.now() - at > 900000) stale = true;
   }
-  const put = (id, v) => {
+  // The engine room reading comes from the locker node, whose
+  // freshness the collector tracks separately (lockerStale /
+  // lockerFetchedAt), so its tile keys off those fields alone: a
+  // helm outage must not amber it, and a locker outage must not
+  // amber the helm tiles. Same 15-minute backstop.
+  let lockerStale = t.lockerStale === true;
+  if (!lockerStale && t.lockerFetchedAt){
+    const lat = Date.parse(t.lockerFetchedAt);
+    if (!isNaN(lat) && Date.now() - lat > 900000) lockerStale = true;
+  }
+  const put = (id, v, isStale) => {
     const el = $(id);
-    el.classList.toggle('stale', stale && typeof v === 'number');
+    el.classList.toggle('stale',
+      (isStale === undefined ? stale : isStale) && typeof v === 'number');
     if (typeof v === 'number') el.textContent = Math.round(v) + '°F';
     else el.innerHTML = live ? NOTINST : '–';
   };
-  put('tEngine', t.engine_room);
+  put('tEngine', t.engine_room, lockerStale);
   put('tSalon', t.salonF);
   put('tState', t.probe3);
   put('tGalley', t.probe2);

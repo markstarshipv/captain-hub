@@ -275,6 +275,13 @@
   </div>
 
   <div class="grid" style="margin-top:12px">
+    <div class="card wide"><h3>ESP NODES</h3>
+      <table class="doc-table"><thead><tr><th>NODE</th><th>IP</th><th>FREE MEMORY</th><th>LOOP TIME</th><th>WIFI</th><th>UPTIME</th></tr></thead>
+      <tbody id="nodeBody"></tbody></table>
+      <div class="foot-note">EACH NODE'S OWN DIAGNOSTICS, READ BY THE PI WITH ITS TEMPERATURES EVERY 30 SECONDS &middot; AMBER MEANS THE LAST READING IS STALE AND MAY NO LONGER HOLD &middot; NO DATA MEANS THE NODE HAS NOT REPORTED DIAGNOSTICS YET</div></div>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
     <div class="card wide"><h3>PI HISTORY &middot; LAST 24 H</h3>
       <svg class="hist-svg" id="sysChart" viewBox="0 0 600 170" role="img" aria-label="Pi temperature and load history"></svg>
       <div class="foot-note">SAMPLED EVERY 5 MINUTES WITH THE ELECTRICAL HISTORY &middot; SAMPLES WITHOUT PI DATA ARE SKIPPED</div></div>
@@ -904,6 +911,71 @@ function renderPings(s){
   }).join('');
 }
 
+/* ---------- ESP node diagnostics (snapshot "nodes") ----------
+   The collector captures each ESP node's own diagnostic sensors
+   (free heap, loop time, uptime, WiFi signal) from the same events
+   stream as its temperatures and publishes one entry per node.
+   A failed poll keeps the node's last values with its stale flag
+   set, so they render in amber like the ping table's stale rows;
+   a node whose firmware predates the diagnostics block (or that
+   has never answered) has no values and renders NO DATA. */
+const NODE_ORDER = ['helm', 'locker', 'power'];
+const NODE_STALE_MS = 360000;   // two ping cycles; the page convention
+function nodesModel(s, nowMs){
+  const sec = (s && s.nodes && typeof s.nodes === 'object') ? s.nodes : null;
+  if (!sec) return null;
+  const num = v => (typeof v === 'number' && isFinite(v)) ? v : null;
+  const keys = NODE_ORDER.filter(k => sec[k] && typeof sec[k] === 'object')
+    .concat(Object.keys(sec).filter(k => !NODE_ORDER.includes(k)
+      && sec[k] && typeof sec[k] === 'object'));
+  if (!keys.length) return null;
+  const rows = keys.map(k => {
+    const e = sec[k];
+    const row = { name: String(e.name || k), ip: String(e.ip || ''),
+      freeHeapBytes: num(e.freeHeapBytes), loopTimeMs: num(e.loopTimeMs),
+      uptimeSec: num(e.uptimeSec), wifiDbm: num(e.wifiDbm),
+      fetchedAt: e.fetchedAt || null };
+    const hasDiag = row.freeHeapBytes != null || row.loopTimeMs != null
+      || row.uptimeSec != null || row.wifiDbm != null;
+    if (!hasDiag) row.status = 'nodata';
+    else {
+      const atMs = Date.parse(e.fetchedAt);
+      row.status = (e.stale === true || !isFinite(atMs)
+        || (nowMs - atMs) > NODE_STALE_MS) ? 'stale' : 'fresh';
+    }
+    return row;
+  });
+  return { rows };
+}
+
+function renderNodes(s){
+  const body = $('nodeBody');
+  if (!body) return;
+  const m = nodesModel(s || {}, Date.now());
+  if (!m || !m.rows.length){
+    body.innerHTML = '<tr><td colspan="6" style="color:var(--muted)">NO NODE DIAGNOSTICS YET &middot; THE COLLECTOR READS THEM WITH EACH NODE\u2019S TEMPERATURES</td></tr>';
+    return;
+  }
+  const heap = v => v == null ? '\u2013'
+    : v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB'
+    : Math.round(v / 1024) + ' KB';
+  body.innerHTML = m.rows.map(r => {
+    if (r.status === 'nodata'){
+      return `<tr><td class="name">${escText(r.name)}</td>` +
+        `<td class="addr">${escText(r.ip)}</td>` +
+        '<td colspan="4" style="color:var(--muted)">NO DATA</td></tr>';
+    }
+    const dim = r.status === 'stale' ? ' style="color:#f0a832"' : '';
+    const loop = r.loopTimeMs == null ? '\u2013' : Math.round(r.loopTimeMs) + ' ms';
+    const wifi = r.wifiDbm == null ? '\u2013' : Math.round(r.wifiDbm) + ' dBm';
+    return `<tr><td class="name">${escText(r.name)}</td>` +
+      `<td class="addr">${escText(r.ip)}</td>` +
+      `<td${dim}>${heap(r.freeHeapBytes)}</td>` +
+      `<td${dim}>${loop}</td><td${dim}>${wifi}</td>` +
+      `<td${dim}>${uptimeText(r.uptimeSec)}</td></tr>`;
+  }).join('');
+}
+
 let qbReceivedAt = null;
 let qbRefreshPoll = null;
 async function load(){
@@ -918,6 +990,7 @@ async function load(){
       line.textContent = 'No update has been received from the boat yet.';
       banner.classList.remove('show');
       renderPings(null);
+      renderNodes(null);
       return;
     }
     const s = data.snapshot;
@@ -931,6 +1004,7 @@ async function load(){
     renderStrip(s, stale);
     renderSystem(s);
     renderPings(s);
+    renderNodes(s);
   } catch (e) {
     $('updatedLine').textContent = 'Could not load the latest update. Retrying\u2026';
   }
