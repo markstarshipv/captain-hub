@@ -1,0 +1,159 @@
+# TEMPORARY merged config, Dec 29, 2026: the helm node (.22) PLUS the
+# two PZEM-004T shore power meters, so shore power can be proven live
+# before Mark leaves for Miami on Dec 30. The spare ESP32 boards do
+# not arrive until Jan 2, 2027, so the dedicated power node (.24)
+# cannot be built yet. When it is, flash queen-bee-power.yaml to the
+# new board, move the PZEM wiring over, and reflash this node with
+# the plain queen-bee-helm.yaml.
+#
+# Same device name and static IP as the helm node, so the collector
+# keeps reading temperatures and diagnostics exactly as before; the
+# PZEM values publish on this node's /events stream and web page as
+# "Leg 1 ..." and "Leg 2 ..." sensors.
+#
+# Wiring (lower helm): PZEM TX to GPIO16, PZEM RX to GPIO17, PZEM 5V
+# pin to the ESP32 VIN, ground to ground. Both meters share the one
+# UART bus. The second meter's modbus address MUST be set to 2 before
+# install (the first keeps address 1). The PZEM voltage taps are
+# 120 V AC work: breaker OFF before touching the taps, and each
+# current transformer clamps around one conductor only.
+#
+# Design notes (same as the helm node):
+# - No WiFi credentials compiled in. The board stores them in flash;
+#   a USB reflash WIPES them, so install this OVER THE AIR from the Pi.
+# - Static IP 192.168.33.22 (.21 belongs to a Wavelink device, do not use).
+# - Temperatures publish in deg F via lambda filters. Pressure in inHg.
+esphome:
+  name: queen-bee-helm
+  friendly_name: Queen Bee Helm
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+ota:
+  - platform: esphome
+
+wifi:
+  manual_ip:
+    static_ip: 192.168.33.22
+    gateway: 192.168.33.1
+    subnet: 255.255.255.0
+    dns1: 192.168.33.1
+  ap:
+    ssid: "Queen Bee Helm Fallback"
+    password: "queenbeehelm"
+
+captive_portal:
+
+one_wire:
+  - platform: gpio
+    pin: GPIO4
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  scan: true
+
+uart:
+  rx_pin: GPIO16
+  tx_pin: GPIO17
+  baud_rate: 9600
+
+modbus:
+
+sensor:
+  - platform: dallas_temp
+    index: 0
+    name: "Probe 1"
+    resolution: 12
+    unit_of_measurement: "°F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  - platform: dallas_temp
+    index: 1
+    name: "Probe 2"
+    resolution: 12
+    unit_of_measurement: "°F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  - platform: dallas_temp
+    index: 2
+    name: "Probe 3"
+    resolution: 12
+    unit_of_measurement: "°F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  - platform: dallas_temp
+    index: 3
+    name: "Probe 4"
+    resolution: 12
+    unit_of_measurement: "°F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  - platform: bme280_i2c
+    address: 0x76
+    update_interval: 60s
+    temperature:
+      name: "Salon Temperature"
+      oversampling: 16x
+      unit_of_measurement: "°F"
+      accuracy_decimals: 1
+      filters:
+        - lambda: return x * 1.8 + 32.0;
+    humidity:
+      name: "Salon Humidity"
+    pressure:
+      name: "Salon Pressure"
+      unit_of_measurement: "inHg"
+      accuracy_decimals: 2
+      filters:
+        - lambda: return x * 0.02953;
+  - platform: pzemac
+    address: 1
+    voltage:
+      name: "Leg 1 Voltage"
+    current:
+      name: "Leg 1 Current"
+    power:
+      name: "Leg 1 Power"
+    energy:
+      name: "Leg 1 Energy"
+    frequency:
+      name: "Leg 1 Frequency"
+    update_interval: 60s
+  - platform: pzemac
+    address: 2
+    voltage:
+      name: "Leg 2 Voltage"
+    current:
+      name: "Leg 2 Current"
+    power:
+      name: "Leg 2 Power"
+    energy:
+      name: "Leg 2 Energy"
+    frequency:
+      name: "Leg 2 Frequency"
+    update_interval: 60s
+  - platform: debug
+    free:
+      name: "Free Heap"
+    loop_time:
+      name: "Loop Time"
+  - platform: uptime
+    name: "Uptime"
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+
+debug:
+
+web_server:
+  port: 80
