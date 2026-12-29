@@ -27,7 +27,7 @@ function loadWebPush() {
 
 const KEEP_DAYS = 7;
 const MAX_FILE_ROWS = 2500; // ~7 days at a 4-minute cadence, plus slack
-const MAX_PAYLOAD_BYTES = 64 * 1024;
+const MAX_PAYLOAD_BYTES = 256 * 1024;
 
 function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel,
                           passwordLevel, pushSender, nowFn, vapidSubject, disablePushTimer,
