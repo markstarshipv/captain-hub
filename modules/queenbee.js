@@ -1071,6 +1071,17 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'queen-bee-helm.yaml'));
   });
 
+  // ---- Temporary helm + PZEM merged ESPHome config: public ----
+  // Same treatment as the helm config above: the merged helm node
+  // config carrying the two PZEM-004T shore power meters, served at
+  // /queenbee/queen-bee-helm-power-temp.yaml so the Pi can curl it
+  // for the Dec 29, 2026 temporary shore power test (Mark's request).
+  // No compiled WiFi credentials or keys in the file.
+  router.get('/queen-bee-helm-power-temp.yaml', (req, res) => {
+    res.type('text/plain');
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'queen-bee-helm-power-temp.yaml'));
+  });
+
   // ---- Camera patcher script: public, no hub sign-in ----
   // The single patch_cameras.py from the Queen Bee camera add-on,
   // served at /queenbee/patch_cameras.py for the same reason as the
