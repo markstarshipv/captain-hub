@@ -1058,6 +1058,19 @@ function createQueenBee({ pool, dataFile, requireAuth, reportToken, sessionLevel
     res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'update.tgz'));
   });
 
+  // ---- Helm ESPHome config: public, no hub sign-in ----
+  // The helm node's ESPHome YAML, served at
+  // /queenbee/queen-bee-helm.yaml so the Pi can curl it for a local
+  // compile and over-the-air reflash (Mark's request, 2026-12-29).
+  // The config carries no compiled WiFi credentials and no keys; the
+  // only secret-shaped value is the node's own fallback hotspot
+  // password, already known to Mark. This route serves exactly this
+  // one file and nothing else.
+  router.get('/queen-bee-helm.yaml', (req, res) => {
+    res.type('text/plain');
+    res.sendFile(path.join(__dirname, '..', 'public', 'queenbee', 'queen-bee-helm.yaml'));
+  });
+
   // ---- Camera patcher script: public, no hub sign-in ----
   // The single patch_cameras.py from the Queen Bee camera add-on,
   // served at /queenbee/patch_cameras.py for the same reason as the

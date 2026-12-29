@@ -1,0 +1,109 @@
+# Reconstruction of the config running on the helm node, rebuilt Dec 28, 2026
+# from Mark's screenshots. Mark did not load this file locally; his running
+# copy is his own Device Builder file on the Mac. Design notes:
+# - No WiFi credentials compiled in. The board stores them in flash, entered
+#   once through the fallback hotspot captive portal. A USB reflash WIPES
+#   them; prefer OTA wireless installs for updates.
+# - Static IP 192.168.33.22 (.21 belongs to a Wavelink device, do not use).
+# - Temperatures publish in deg F via lambda filters. Pressure in inHg.
+esphome:
+  name: queen-bee-helm
+  friendly_name: Queen Bee Helm
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+ota:
+  - platform: esphome
+
+wifi:
+  manual_ip:
+    static_ip: 192.168.33.22
+    gateway: 192.168.33.1
+    subnet: 255.255.255.0
+    dns1: 192.168.33.1
+  ap:
+    ssid: "Queen Bee Helm Fallback"
+    password: "queenbeehelm"
+
+captive_portal:
+
+one_wire:
+  - platform: gpio
+    pin: GPIO4
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  scan: true
+
+sensor:
+  - platform: dallas_temp
+    index: 0
+    name: "Probe 1"
+    resolution: 12
+    unit_of_measurement: "°F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  - platform: dallas_temp
+    index: 1
+    name: "Probe 2"
+    resolution: 12
+    unit_of_measurement: "°F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  - platform: dallas_temp
+    index: 2
+    name: "Probe 3"
+    resolution: 12
+    unit_of_measurement: "°F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  - platform: dallas_temp
+    index: 3
+    name: "Probe 4"
+    resolution: 12
+    unit_of_measurement: "°F"
+    accuracy_decimals: 1
+    filters:
+      - lambda: return x * 1.8 + 32.0;
+  - platform: bme280_i2c
+    address: 0x76
+    update_interval: 60s
+    temperature:
+      name: "Salon Temperature"
+      oversampling: 16x
+      unit_of_measurement: "°F"
+      accuracy_decimals: 1
+      filters:
+        - lambda: return x * 1.8 + 32.0;
+    humidity:
+      name: "Salon Humidity"
+    pressure:
+      name: "Salon Pressure"
+      unit_of_measurement: "inHg"
+      accuracy_decimals: 2
+      filters:
+        - lambda: return x * 0.02953;
+  - platform: debug
+    free:
+      name: "Free Heap"
+    loop_time:
+      name: "Loop Time"
+  - platform: uptime
+    name: "Uptime"
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+
+debug:
+
+web_server:
+  port: 80
